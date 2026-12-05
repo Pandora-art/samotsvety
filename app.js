@@ -511,6 +511,7 @@
       const L = this.level;
       if (!L || !this.px) return;
       this.lastDraw = now;
+      this.drawCount = (this.drawCount || 0) + 1;
       const R = this.R;
       const out = this.ctx, ctx = this.sceneX;
       const dpr = this.dpr;
@@ -596,18 +597,10 @@
         ctx.drawImage(sp.cv, this.px[i] - sz / 2, this.py[i] - sz / 2, sz, sz);
       }
 
-      /* перетаскивание: подсветка подходящих пустых мест и «призрак» группы */
+      /* перетаскивание: «призрак» группы под пальцем */
       const dg = this.drag;
       if (dg && dg.moved && dg.cells && dg.cells.length) {
         const color = this.st.balls[dg.i];
-        const pulse = 0.5 + 0.5 * Math.sin(now / 140);
-        for (let i = 0; i < L.total; i++) {
-          if (this.vis[i] || L.cells[i].target !== color) continue;
-          hexPath(ctx, this.px[i], this.py[i], R * 1.02, 0);
-          ctx.strokeStyle = 'rgba(255,255,255,' + (0.55 + 0.4 * pulse) + ')';
-          ctx.lineWidth = Math.max(1.5, R * 0.16);
-          ctx.stroke();
-        }
         dg.cells.forEach((c) => {
           hexPath(ctx, this.px[c], this.py[c], R * 1.05, 0);
           ctx.fillStyle = 'rgba(255,255,255,0.32)';
@@ -665,6 +658,37 @@
 
       /* тёмный контур картинки сверху */
       out.drawImage(this.outlineCv, 0, 0, this.W, this.H);
+
+      /* выделение — поверх всего, чтобы его было видно на любом фоне */
+      const sel = this.st && this.st.sel;
+      if (sel) {
+        const pulse = 0.5 + 0.5 * Math.sin(now / 160);
+        if (sel.from === 'board') {
+          for (const c of sel.cells) {
+            /* тёмный обод + белый блик: выделение видно на любом цвете */
+            hexPath(out, this.px[c], this.py[c], R * 1.08, 0);
+            out.strokeStyle = 'rgba(24,18,44,' + (0.7 + 0.3 * pulse) + ')';
+            out.lineWidth = Math.max(3, R * 0.24);
+            out.stroke();
+            hexPath(out, this.px[c], this.py[c], R * 1.04, 0);
+            out.strokeStyle = 'rgba(255,255,255,' + (0.85 + 0.15 * pulse) + ')';
+            out.lineWidth = Math.max(1.6, R * 0.12);
+            out.stroke();
+          }
+        }
+        /* куда можно поставить — пульсирующая подсветка */
+        for (let i = 0; i < L.total; i++) {
+          if (this.vis[i] || L.cells[i].target !== sel.color) continue;
+          hexPath(out, this.px[i], this.py[i], R * 1.0, 0);
+          out.fillStyle = 'rgba(255,255,255,' + (0.10 + 0.16 * pulse) + ')';
+          out.fill();
+          out.strokeStyle = 'rgba(24,18,44,' + (0.45 + 0.25 * pulse) + ')';
+          out.lineWidth = Math.max(1.4, R * 0.12);
+          out.stroke();
+        }
+      }
+
+
     }
   }
 
@@ -747,6 +771,32 @@
       this.landed.clear();
       this.resize();
       this.snap();
+      this.bindTap();
+    }
+
+    kickSel() { this.selUntil = performance.now() + 600; }
+
+    /* тап по лотку: выделить кристаллы этого цвета */
+    bindTap() {
+      if (this._bound) return;
+      this._bound = true;
+      this.canvas.addEventListener('pointerdown', (e) => {
+        if (!this.st || !this.game) return;
+        const r = this.canvas.getBoundingClientRect();
+        const x = e.clientX - r.left, y = e.clientY - r.top;
+        let best = null, bestD = 1e9;
+        for (const it of this.st.tray) {
+          const p = this.displayPoint(it.id, 0);
+          const d = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y);
+          if (d < bestD) { bestD = d; best = it; }
+        }
+        if (!best || bestD > (this.rt * 2.2) * (this.rt * 2.2)) {
+          this.game.trayTapEmpty();
+          return;
+        }
+        e.preventDefault();
+        this.game.trayTap(best.id);
+      });
     }
 
     resize() {
@@ -796,12 +846,18 @@
       this.disp.forEach((v, id) => { if (!keep.has(id)) this.disp.delete(id); });
     }
 
+    /* после анимации падения все кристаллы считаются прилетевшими */
+    snapArrivals() {
+      const now = performance.now();
+      this.arrive.forEach((t, id) => { if (t <= now) this.arrive.delete(id); });
+    }
+
     displayPoint(id, fallbackIndex) {
       const d = this.disp.get(id);
       return d ? { x: d.x, y: d.y } : this.slotPoint(fallbackIndex || 0);
     }
 
-    draw(now, dt, boardR) {
+    draw(now, dt) {
       const ctx = this.ctx;
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       ctx.clearRect(0, 0, this.W, this.H);
@@ -819,6 +875,15 @@
         const at = this.arrive.get(it.id);
         if (at && now < at) continue;
         const sp = gemSprite(L.colors[it.c], this.rt, this.dpr, it.id % 3);
+        const selNow = this.st.sel && this.st.sel.from === 'tray' && this.st.sel.items.indexOf(it.id) >= 0;
+        if (selNow) {
+          const pulse = 0.5 + 0.5 * Math.sin(now / 160);
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, this.rt * 1.15, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(255,255,255,' + (0.75 + 0.25 * pulse) + ')';
+          ctx.lineWidth = Math.max(2, this.rt * 0.3);
+          ctx.stroke();
+        }
         const ld = this.landed.get(it.id);
         let sc = 1, lift = 0;
         if (ld) {
@@ -935,6 +1000,7 @@
       this.board = new Board($('#board'));
       this.board.game = this;
       this.tray = new Tray($('#tray'));
+      this.tray.game = this;
       this.fx = new FX($('#fx'));
       this.loop = this.loop.bind(this);
     },
@@ -1003,56 +1069,140 @@
       $('#bar-fill').style.width = (ok / L.total) * 100 + '%';
       $('#tray-count').textContent = st.tray.length + ' / ' + st.cap;
       $('#tray-box').classList.toggle('full', st.tray.length >= st.cap - 2);
+      $('#btn-totray').classList.toggle('active', !!(st.sel && st.sel.from === 'board'));
     },
 
     boardTap(i) {
       if (!this.st || this.finished) return;
-      this.board.kick(1500);
       const L = this.level, st = this.st;
+      this.board.kick(1600);
       const cur = st.balls[i];
+
       if (cur === M.EMPTY) { this.tapEmpty(i); return; }
+
       if (cur === L.cells[i].target) {
+        /* свой цвет — только снимаем выделение */
+        M.clearSelection(st);
+        this.tray.kickSel();
         Sound.note(320, 0.05, 'sine', 0.07);
         return;
       }
-      this.tapCrystal(i);
+      const sel = M.selectBoard(st, i);
+      if (sel) {
+        Sound.tap();
+        vibe(8);
+        this.board.hint(sel.cells, 600);
+      }
+      this.tray.kickSel();
     },
 
-    /* снять группу и отправить в лоток */
-    tapCrystal(i) {
+    /* тап по пустому месту: переносим туда выделенное, если цвет совпал */
+    tapEmpty(i) {
       const st = this.st, L = this.level, board = this.board, tray = this.tray, fx = this.fx;
-      const res = M.grab(st, i);
+      if (!st.sel) {
+        toast('Сначала выделите группу кристаллов или кристаллы в лотке');
+        Sound.wrong(); vibe(10);
+        board.flash([i], 350);
+        return;
+      }
+      if (L.cells[i].target !== st.sel.color) {
+        toast('Подложка другого цвета — сюда эти кристаллы не встанут');
+        Sound.wrong(); vibe(14);
+        board.flash([i], 500);
+        return;
+      }
+      const fromTray = st.sel.from === 'tray';
+      const startPoints = fromTray
+        ? st.sel.items.map((id) => tray.displayPoint(id, 0))
+        : st.sel.cells.map((c) => board.cellPoint(c));
+      const res = M.toBoard(st, i);
       if (!res.ok) {
-        if (res.reason === 'full') {
-          toast('Лоток полон — поставьте кристаллы на места или отмените ход');
-          Sound.wrong(); vibe(14);
-          board.flash(res.cluster, 600);
-        }
+        if (res.reason === 'noroom') toast('Свободного места этого цвета нет');
+        else if (res.reason === 'occupied') toast('Это место уже занято');
+        Sound.wrong(); vibe(12);
         return;
       }
       const now = performance.now();
-      const color = L.colors[res.color];
-      res.cluster.forEach((cell, j) => {
-        const item = res.items[j];
-        const idx = st.tray.findIndex((t) => t.id === item.id);
+      const col = L.colors[res.color];
+      res.pairs.forEach((pr, j) => {
+        const a = fromTray
+          ? fx.toFx(tray.canvas, startPoints[j] || startPoints[0])
+          : fx.toFx(board.canvas, board.cellPoint(pr.from));
+        const b = fx.toFx(board.canvas, board.cellPoint(pr.to));
+        const delay = Math.min(j * 16, 300), dur = 470;
+        fx.add({
+          x0: a.x, y0: a.y, x1: b.x, y1: b.y,
+          s0: fromTray ? tray.rt / (board.R || tray.rt) : 1, s1: 1,
+          t0: now + delay, dur: dur, arc: board.R * 1.8,
+          color: col, holdStart: fromTray,
+          onStart: () => { if (!fromTray) board.vis[pr.from] = 0; },
+          onLand: () => { board.vis[pr.to] = pr.color + 1; Sound.plink(clamp(Math.floor(j / 2), 0, 9)); }
+        });
+      });
+      vibe(12);
+      this.board.kick(1200);
+      this.tray.kickSel();
+      this.updateHUD();
+      if (res.win) this.scheduleWin(560 + Math.min(res.pairs.length * 16, 280));
+    },
+
+    /* тап по кристаллу в лотке — выделить его цвет */
+    trayTap(id) {
+      if (!this.st || this.finished) return;
+      M.selectTray(this.st, id);
+      Sound.tap();
+      vibe(8);
+      this.tray.kickSel();
+      this.board.kick(600);
+    },
+
+    /* тап по пустой части лотка — снять выделение */
+    trayTapEmpty() {
+      if (!this.st) return;
+      M.clearSelection(this.st);
+      this.tray.kickSel();
+      this.board.kick(400);
+    },
+
+    /* отправить выделенную группу в лоток */
+    sendToTray() {
+      const st = this.st, L = this.level, board = this.board, tray = this.tray, fx = this.fx;
+      if (!st || this.finished) return;
+      if (!st.sel || st.sel.from !== 'board') {
+        toast('Выделите группу кристаллов на картинке');
+        return;
+      }
+      const cells = st.sel.cells.slice();
+      const color = st.sel.color;
+      const res = M.toTray(st);
+      if (!res.ok) {
+        if (res.reason === 'full') { toast('Лоток полон — сначала поставьте кристаллы на места'); Sound.wrong(); vibe(14); }
+        return;
+      }
+      const now = performance.now();
+      const col = L.colors[color];
+      res.cells.forEach((cell, j) => {
+        /* куда именно прилетит: считаем по будущей позиции в лотке */
+        const idx = j;
         const a = fx.toFx(board.canvas, board.cellPoint(cell));
         const b = fx.toFx(tray.canvas, tray.slotPoint(idx));
         const delay = Math.min(j * 16, 300), dur = 520;
-        tray.disp.set(item.id, tray.slotPoint(idx));
-        tray.arrive.set(item.id, now + delay + dur);
-        tray.landed.set(item.id, now + delay + dur);
         fx.add({
           x0: a.x, y0: a.y, x1: b.x, y1: b.y,
           s0: 1, s1: tray.rt / (board.R || tray.rt),
           t0: now + delay, dur: dur, arc: board.R * 1.4, fall: true,
-          color: color,
+          color: col,
           onStart: () => { board.vis[cell] = 0; }
         });
       });
-      Sound.plink(clamp(Math.floor(res.cluster.length / 3), 0, 8));
+      Sound.plink(clamp(Math.floor(res.cells.length / 3), 0, 8));
       vibe(10);
-      if (res.partial) toast('Лоток заполнен — взято ' + res.cluster.length + ', осталось ' + res.left);
+      this.board.kick(1000);
+      tray.kickSel();
       this.updateHUD();
+      if (res.left > 0) toast('В лоток ушло ' + res.moved + ', осталось ' + res.left);
+      /* лоток должен показать прилёт: снимем «прибытие» после анимации */
+      setTimeout(() => tray.snapArrivals(), 560);
     },
 
     /* можно ли тащить: только кристалл не на своём месте */
@@ -1066,37 +1216,12 @@
       return M.findCluster(this.level, this.st.balls, i);
     },
 
-    /* перетащили группу на пустое место: прямой перенос из части в часть */
+    /* перетащили группу на пустое место — это выделение + перенос */
     boardDrop(from, to) {
       if (!this.st || this.finished) return;
-      if (to < 0) return;
-      const st = this.st, L = this.level, board = this.board, fx = this.fx;
-      const color = st.balls[from];
-      if (st.balls[to] !== M.EMPTY || L.cells[to].target !== color) {
-        toast('Сюда нельзя: нужна пустая подложка цвета этих кристаллов');
-        Sound.wrong(); vibe(14);
-        board.flash([to], 450);
-        return;
-      }
-      const res = M.moveDirect(st, from, to);
-      if (!res.ok) return;
-      const now = performance.now();
-      const col = L.colors[res.color];
-      res.pairs.forEach((p, j) => {
-        const a = fx.toFx(board.canvas, board.cellPoint(p.from));
-        const b = fx.toFx(board.canvas, board.cellPoint(p.to));
-        const delay = Math.min(j * 14, 280), dur = 480;
-        fx.add({
-          x0: a.x, y0: a.y, x1: b.x, y1: b.y,
-          s0: 1, s1: 1, t0: now + delay, dur: dur, arc: board.R * 2.2,
-          color: col,
-          onStart: () => { board.vis[p.from] = 0; },
-          onLand: () => { board.vis[p.to] = p.color + 1; Sound.plink(clamp(Math.floor(j / 2), 0, 9)); }
-        });
-      });
-      vibe(12);
-      this.updateHUD();
-      if (res.win) this.scheduleWin(480 + Math.min(res.pairs.length * 14, 280));
+      if (to < 0) { M.clearSelection(this.st); this.tray.kickSel(); return; }
+      M.selectBoard(this.st, from);
+      this.tapEmpty(to);
     },
 
     onPartDone() {
@@ -1110,41 +1235,6 @@
       setTimeout(() => this.complete(), ms + 1300);
     },
 
-    /* тап по пустому месту: подходящие кристаллы из лотка занимают область */
-    tapEmpty(i) {
-      const st = this.st, L = this.level, board = this.board, tray = this.tray, fx = this.fx;
-      const res = M.fillAt(st, i);
-      if (!res.ok) {
-        if (res.reason === 'none') {
-          toast('В лотке нет кристаллов этого цвета');
-          Sound.wrong(); vibe(14);
-          const near = [i].concat(L.neighbors[i].filter((j) => st.balls[j] === M.EMPTY));
-          board.flash(near, 450);
-        }
-        return;
-      }
-      const now = performance.now();
-      const color = L.colors[res.color];
-      res.pairs.forEach((p, j) => {
-        const a = fx.toFx(tray.canvas, tray.displayPoint(p.id, 0));
-        const b = fx.toFx(board.canvas, board.cellPoint(p.cell));
-        const delay = Math.min(j * 16, 300), dur = 460;
-        fx.add({
-          x0: a.x, y0: a.y, x1: b.x, y1: b.y,
-          s0: tray.rt / (board.R || tray.rt), s1: 1,
-          t0: now + delay, dur: dur, arc: board.R * 1.6,
-          color: color, holdStart: true,
-          onLand: () => {
-            board.vis[p.cell] = p.color + 1;
-            Sound.plink(clamp(Math.floor(j / 2), 0, 9));
-          }
-        });
-      });
-      vibe(12);
-      this.updateHUD();
-      if (res.win) this.scheduleWin(520 + Math.min(res.pairs.length * 16, 300));
-    },
-
     hint() {
       if (!this.st || this.finished) return;
       if (!S.hints) { toast('Подсказки выключены в настройках'); return; }
@@ -1153,8 +1243,8 @@
       if (!mv) { toast('Ходов нет — отмените последний ход'); return; }
       if (mv.type === 'move') {
         const L = this.level, st = this.st;
-        this.board.hint(M.findCluster(L, st.balls, mv.from).concat([mv.to]), 2800);
-        toast('Перетащите подсвеченную группу на пустое место — без лотка');
+        this.board.hint(M.findCluster(L, st.balls, mv.from).concat([mv.to]), 3000);
+        toast('Выделите подсвеченную группу и тапните по пустому месту того же цвета');
         return;
       }
       if (mv.type === 'place') {
@@ -1166,10 +1256,10 @@
           }
         }
         this.board.hint(comp, 2600);
-        toast('Тапните это пустое место — кристаллы из лотка встанут сюда');
+        toast('Выделите в лотке кристаллы этого цвета и тапните по подсвеченному месту');
       } else {
         this.board.hint(mv.cells, 2600);
-        toast('Тапните подсвеченную группу — она уйдёт в лоток');
+        toast('Выделите подсвеченную группу, затем нажмите «В лоток»');
       }
     },
 
@@ -1440,7 +1530,6 @@
     $('#btn-settings').addEventListener('click', () => show('settings'));
 
     $('#btn-game-back').addEventListener('click', () => back('home'));
-    $('#btn-game-restart').addEventListener('click', () => game.restart());
     $('#btn-stages-back').addEventListener('click', () => back('home'));
     $('#btn-stage-back').addEventListener('click', () => back('stages'));
     $('#btn-settings-back').addEventListener('click', () => back('home'));
@@ -1453,6 +1542,7 @@
       b.addEventListener('click', () => {
         const t = b.dataset.tool;
         if (t === 'hint') game.hint();
+        if (t === 'totray') game.sendToTray();
         if (t === 'undo') game.undo();
         if (t === 'restart') game.restart();
       });
@@ -1561,6 +1651,40 @@
         };
         setTimeout(stepN, 1300);
       }
+      if (h.get('pick') === '1') {
+        /* для скриншотов: выделить группу, как это делает игрок */
+        setTimeout(() => {
+          const st = game.st, L = game.level;
+          const groups = M.allClusters(L, st.balls).sort((a, b) => b.length - a.length);
+          if (groups.length) {
+            const sel = M.selectBoard(st, groups[0][0]);
+            game.board.kick(4000);
+            game.tray.kickSel();
+            /* headless-браузер не крутит rAF без композита — рисуем кадр сами */
+            game.board.draw(performance.now());
+          } else document.title = 'PICK none';
+        }, 1400);
+      }
+      if (h.get('mt') === '1') {
+        /* прогон через те же методы, что вызывает тап, но без pointer-событий */
+        let guard = 0;
+        const step = () => {
+          try {
+          if (guard++ > 600) { document.title = 'MT timeout'; return; }
+          if (game.finished) { document.title = 'MT win moves=' + game.st.moves; return; }
+          const st = game.st, L = game.level, mv = M.bestMove(st);
+          if (!mv) { document.title = 'MT stuck'; return; }
+          if (mv.type === 'move') { M.selectBoard(st, mv.from); game.boardTap(mv.to); }
+          else if (mv.type === 'place') {
+            const it = st.tray.find((t) => t.c === L.cells[mv.cell].target);
+            if (!it) { document.title = 'MT no item'; return; }
+            M.selectTray(st, it.id); game.boardTap(mv.cell);
+          } else { M.selectBoard(st, mv.cells[0]); game.sendToTray(); }
+          } catch (err) { document.title = 'MT ERROR: ' + (err && err.message) + ' @ ' + (err && err.stack ? err.stack.split('\n')[1] : ''); return; }
+          setTimeout(step, 4);
+        };
+        setTimeout(step, 400);
+      }
       if (h.get('ptest') === '1') {
         /* проверка настоящих pointer-событий: тап по кристаллу, тап по пустому
            месту и перетаскивание группы на подложку — как делает палец */
@@ -1603,20 +1727,73 @@
         }, 900);
       }
       if (h.get('auto') === '1') {
-        /* автоигра: проходит уровень теми же обработчиками, что и палец */
+        /* автоигра: те же шаги, что делает игрок — выделить и переместить */
         let guard = 0;
         const step = () => {
-          if (guard++ > 4000) { document.title = 'AUTO timeout left=' + (game.level.total - M.correctCount(game.level, game.st.balls)); return; }
+          if (guard++ > 6000) { document.title = 'AUTO timeout left=' + (game.level.total - M.correctCount(game.level, game.st.balls)); return; }
           if (game.finished) {
             document.title = 'AUTO win moves=' + game.st.moves + ' par=' + game.par + ' stars=' + game.starsFor() + ' cap=' + game.st.cap;
             return;
           }
-          const mv = M.bestMove(game.st);
-          if (!mv) { document.title = 'AUTO stuck tray=' + game.st.tray.length + '/' + game.st.cap; return; }
-          if (mv.type === 'move') game.boardDrop(mv.from, mv.to); else game.boardTap(mv.type === 'place' ? mv.cell : mv.cells[0]);
+          const st = game.st, L = game.level;
+          const mv = M.bestMove(st);
+          if (!mv) { document.title = 'AUTO stuck tray=' + st.tray.length + '/' + st.cap; return; }
+          if (mv.type === 'move') {
+            M.selectBoard(st, mv.from);
+            game.boardTap(mv.to);
+          } else if (mv.type === 'place') {
+            const want = L.cells[mv.cell].target;
+            const it = st.tray.find((t) => t.c === want);
+            if (!it) { document.title = 'AUTO stuck: нет цвета в лотке'; return; }
+            M.selectTray(st, it.id);
+            game.boardTap(mv.cell);
+          } else {
+            M.selectBoard(st, mv.cells[0]);
+            game.sendToTray();
+          }
           setTimeout(step, 6);
         };
         setTimeout(step, 400);
+      }
+      if (h.get('ptest') === '1') {
+        const out = [];
+        const cv = game.board.canvas;
+        const ev = (type, x, y) => {
+          const r = cv.getBoundingClientRect();
+          cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + x, clientY: r.top + y, pointerId: 7, bubbles: true, isPrimary: true }));
+        };
+        const tapAt = (i) => { const b = game.board; ev('pointerdown', b.px[i], b.py[i]); ev('pointerup', b.px[i], b.py[i]); };
+        setTimeout(() => {
+          const st = game.st, L = game.level;
+          let selected = 0, placed = 0, trayed = 0, guard = 0;
+          while (guard++ < 400 && !game.finished) {
+            const mv = M.bestMove(st);
+            if (!mv) break;
+            if (mv.type === 'move') {
+              tapAt(mv.from);
+              if (st.sel && st.sel.from === 'board') selected++;
+              tapAt(mv.to);
+              if (!st.sel && st.balls[mv.to] === L.cells[mv.to].target) placed++;
+            } else if (mv.type === 'grab') {
+              tapAt(mv.cells[0]);
+              if (st.sel && st.sel.from === 'board') selected++;
+              const t0 = st.tray.length;
+              document.querySelector('#btn-totray').click();
+              if (st.tray.length > t0) trayed++;
+            } else {
+              const want = L.cells[mv.cell].target;
+              const it = st.tray.find((t) => t.c === want);
+              if (!it) break;
+              M.selectTray(st, it.id);
+              tapAt(mv.cell);
+              if (st.balls[mv.cell] === want) placed++;
+            }
+            game.fx.list.forEach((f) => { f.t0 = -1e9; });
+            game.fx.draw(performance.now() + 1e6, () => ({ cv: document.createElement('canvas'), size: 1 }));
+            if (guard > 80 && selected && placed && trayed) break;
+          }
+          document.title = 'PTEST selected=' + selected + ' placed=' + placed + ' trayed=' + trayed + ' tray=' + st.tray.length;
+        }, 900);
       }
     } catch (e) { /* ок */ }
   })();

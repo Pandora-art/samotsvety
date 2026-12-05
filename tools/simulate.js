@@ -19,12 +19,25 @@ for (let n = 1; n <= E.LEVEL_COUNT; n += STEP) {
   const info = M.findCap(L, balls);
   const st = M.createState(L, balls, info.cap);
   let guard = 0;
-  while (!M.solved(L, st.balls) && guard++ < 8000) {
+  while (!M.solved(L, st.balls) && guard++ < 20000) {
     const mv = M.bestMove(st);
     if (!mv) break;
-    if (mv.type === 'place') { M.fillAt(st, mv.cell); kinds.place++; }
-    else if (mv.type === 'move') { M.moveDirect(st, mv.from, mv.to); kinds.move++; }
-    else { M.grab(st, mv.cells[0]); kinds.grab++; }
+    if (mv.type === 'place') {
+      const want = L.cells[mv.cell].target;
+      const it = st.tray.find((t) => t.c === want);
+      if (!it) break;
+      M.selectTray(st, it.id);
+      M.toBoard(st, mv.cell);
+      kinds.place++;
+    } else if (mv.type === 'move') {
+      M.selectBoard(st, mv.from);
+      M.toBoard(st, mv.to);
+      kinds.move++;
+    } else {
+      M.selectBoard(st, mv.cells[0]);
+      M.toTray(st);
+      kinds.grab++;
+    }
     maxTray = Math.max(maxTray, st.tray.length);
     if (st.tray.length > st.cap) { bad.push([n, 'лоток вышел за предел']); break; }
     st.undo.length = 0;

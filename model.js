@@ -85,12 +85,16 @@
       nextId: 1,
       undo: [],
       moves: 0,
-      hints: 0
+      hints: 0,
+      sel: null            /* выделение: {from:'board'|'tray', cells|cells+items, color} */
     };
   }
 
   function snapshot(st) {
-    return { balls: st.balls.slice(), tray: st.tray.slice(), nextId: st.nextId, moves: st.moves };
+    return {
+      balls: st.balls.slice(), tray: st.tray.slice(), nextId: st.nextId,
+      moves: st.moves, sel: st.sel ? JSON.parse(JSON.stringify(st.sel)) : null
+    };
   }
 
   function restore(st, snap) {
@@ -98,6 +102,7 @@
     st.tray = snap.tray.slice();
     st.nextId = snap.nextId;
     st.moves = snap.moves;
+    st.sel = snap.sel ? JSON.parse(JSON.stringify(snap.sel)) : null;
   }
 
   function pushUndo(st) {
@@ -128,119 +133,133 @@
 
   /* ------------------------------ ходы ----------------------------------- */
 
-  /* Снять группу в лоток. */
-  function grab(st, i) {
+  /* ------------------------------ выделение ------------------------------ */
+
+  function clearSelection(st) { st.sel = null; }
+
+  function selectedCells(st) {
+    return st.sel && st.sel.from === 'board' ? st.sel.cells : [];
+  }
+
+  function selectedItems(st) {
+    return st.sel && st.sel.from === 'tray' ? st.sel.items : [];
+  }
+
+  /* Тап по кристаллу на картинке: выделяем связную группу того же цвета.
+     Если кристалл уже на своём цвете — снимаем выделение. */
+  function selectBoard(st, i) {
     const L = st.level;
-    const res = { ok: false, reason: '', cluster: [], color: -1, items: [] };
-    if (i < 0 || i >= L.total) return res;
+    if (i < 0 || i >= L.total) return null;
     const color = st.balls[i];
-    if (color === EMPTY) { res.reason = 'empty'; return res; }
-    if (color === L.cells[i].target) { res.reason = 'locked'; return res; }
-
-    let cluster = findCluster(L, st.balls, i);
-    res.cluster = cluster;
-    res.color = color;
-    if (!cluster.length) { res.reason = 'none'; return res; }
-
-    /* в лоток уходит столько кристаллов, сколько там осталось места */
-    const room = st.cap - st.tray.length;
-    if (room <= 0) { res.reason = 'full'; return res; }
-    if (cluster.length > room) {
-      cluster = cluster.slice(0, room);
-      res.partial = true;
-      res.left = res.cluster.length - room;
+    if (color === EMPTY) return null;
+    if (color === L.cells[i].target) { st.sel = null; return null; }
+    /* тап по уже выделенной группе — снять выделение */
+    if (st.sel && st.sel.from === 'board' && st.sel.cells.indexOf(i) >= 0) {
+      st.sel = null;
+      return null;
     }
-    res.cluster = cluster;
-
-    pushUndo(st);
-    for (const c of cluster) {
-      st.balls[c] = EMPTY;
-      res.items.push(trayInsert(st, color));
-    }
-    st.moves++;
-    res.ok = true;
-    return res;
+    const cells = findCluster(L, st.balls, i);
+    st.sel = cells.length ? { from: 'board', cells: cells, color: color } : null;
+    return st.sel;
   }
 
-  /* Тап по пустому месту: подходящие кристаллы из лотка занимают пустую область. */
-  function fillAt(st, i) {
-    const L = st.level;
-    const res = { ok: false, reason: '', pairs: [], color: -1, win: false };
-    if (i < 0 || i >= L.total) return res;
-    if (st.balls[i] !== EMPTY) { res.reason = 'occupied'; return res; }
-
-    const color = L.cells[i].target;
-    res.color = color;
-    const have = st.tray.filter((t) => t.c === color);
-    if (!have.length) { res.reason = 'none'; return res; }
-
-    const seen = new Uint8Array(L.total);
-    const order = [];
-    const queue = [i];
-    seen[i] = 1;
-    for (let h = 0; h < queue.length && order.length < have.length; h++) {
-      const c = queue[h];
-      order.push(c);
-      const nb = L.neighbors[c];
-      for (let k = 0; k < nb.length; k++) {
-        const j = nb[k];
-        if (seen[j] || st.balls[j] !== EMPTY || L.cells[j].target !== color) continue;
-        seen[j] = 1;
-        queue.push(j);
-      }
+  /* Тап по кристаллу в лотке: выделяем все кристаллы этого цвета. */
+  function selectTray(st, id) {
+    const item = st.tray.find((t) => t.id === id);
+    if (!item) return null;
+    if (st.sel && st.sel.from === 'tray' && st.sel.items.indexOf(id) >= 0) {
+      st.sel = null;
+      return null;
     }
-
-    pushUndo(st);
-    const used = new Set();
-    for (let k = 0; k < order.length; k++) {
-      const item = have[k];
-      used.add(item.id);
-      st.balls[order[k]] = color;
-      res.pairs.push({ id: item.id, cell: order[k], color: color });
-    }
-    st.tray = st.tray.filter((t) => !used.has(t.id));
-    st.moves++;
-    res.ok = true;
-    res.win = solved(L, st.balls);
-    return res;
+    const items = st.tray.filter((t) => t.c === item.c).map((t) => t.id);
+    st.sel = { from: 'tray', items: items, color: item.c };
+    return st.sel;
   }
 
-  /* Перенос напрямую: группу неправильных кристаллов из одной части фигуры
-     в пустое место ДРУГОЙ части, если цвет подложки совпадает. Лоток не нужен. */
-  function moveDirect(st, from, to) {
-    const L = st.level;
-    const res = { ok: false, reason: '', pairs: [], color: -1, win: false };
-    if (from < 0 || from >= L.total || to < 0 || to >= L.total) return res;
-    const color = st.balls[from];
-    if (color === EMPTY || color === L.cells[from].target) { res.reason = 'src'; return res; }
-    if (st.balls[to] !== EMPTY) { res.reason = 'occupied'; return res; }
-    if (L.cells[to].target !== color) { res.reason = 'wrong'; return res; }
-    res.color = color;
+  /* --------------------------- перемещения -------------------------------- */
 
-    const cluster = findCluster(L, st.balls, from);
-    const dest = [];
+  /* Свободные клетки цвета color, связанные с клеткой start (BFS). */
+  function freeRun(st, start, color) {
+    const L = st.level;
+    const out = [];
     const seen = new Uint8Array(L.total);
-    const q = [to];
-    seen[to] = 1;
-    for (let h = 0; h < q.length && dest.length < cluster.length; h++) {
-      const c = q[h];
-      dest.push(c);
-      const nb = L.neighbors[c];
-      for (let k = 0; k < nb.length; k++) {
-        const j = nb[k];
+    if (st.balls[start] !== EMPTY || L.cells[start].target !== color) return out;
+    const q = [start];
+    seen[start] = 1;
+    for (let h = 0; h < q.length; h++) {
+      const i = q[h];
+      out.push(i);
+      for (const j of L.neighbors[i]) {
         if (seen[j] || st.balls[j] !== EMPTY || L.cells[j].target !== color) continue;
         seen[j] = 1;
         q.push(j);
       }
     }
-    const n = Math.min(cluster.length, dest.length);
-    if (!n) { res.reason = 'none'; return res; }
+    return out;
+  }
+
+  /* Выделенную группу — в лоток. Берётся столько, сколько есть места. */
+  function toTray(st) {
+    const L = st.level;
+    const res = { ok: false, reason: '', moved: 0, left: 0 };
+    if (!st.sel || st.sel.from !== 'board') { res.reason = 'nosel'; return res; }
+    const room = st.cap - st.tray.length;
+    if (room <= 0) { res.reason = 'full'; return res; }
+    const cells = st.sel.cells.slice();
+    const take = cells.slice(0, room);
+    pushUndo(st);
+    for (const i of take) {
+      st.balls[i] = EMPTY;
+      trayInsert(st, st.sel.color);
+    }
+    st.moves++;
+    res.ok = true;
+    res.moved = take.length;
+    res.left = cells.length - take.length;
+    res.cells = take;
+    res.color = st.sel.color;
+    if (res.left > 0) st.sel = { from: 'board', cells: cells.slice(take.length), color: st.sel.color };
+    else st.sel = null;
+    return res;
+  }
+
+  /* Выделенную группу — на свободное место картинки (цвет обязан совпасть). */
+  function toBoard(st, cell) {
+    const L = st.level;
+    const res = { ok: false, reason: '', pairs: [], color: -1, win: false };
+    if (!st.sel) { res.reason = 'nosel'; return res; }
+    if (cell < 0 || cell >= L.total) { res.reason = 'noboard'; return res; }
+    if (st.balls[cell] !== EMPTY) { res.reason = 'occupied'; return res; }
+    const color = st.sel.color;
+    res.color = color;
+    if (L.cells[cell].target !== color) { res.reason = 'wrong'; return res; }
+
+    const dest = freeRun(st, cell, color);
+    if (!dest.length) { res.reason = 'noroom'; return res; }
 
     pushUndo(st);
-    for (let k = 0; k < n; k++) {
-      st.balls[cluster[k]] = EMPTY;
-      st.balls[dest[k]] = color;
-      res.pairs.push({ from: cluster[k], to: dest[k], color: color });
+    if (st.sel.from === 'board') {
+      const src = st.sel.cells;
+      const n = Math.min(src.length, dest.length);
+      for (let k = 0; k < n; k++) {
+        st.balls[src[k]] = EMPTY;
+        st.balls[dest[k]] = color;
+        res.pairs.push({ from: src[k], to: dest[k], color: color });
+      }
+      st.sel = null;
+      res.moved = n;
+    } else {
+      const items = st.sel.items.slice();
+      const n = Math.min(items.length, dest.length);
+      const used = new Set();
+      for (let k = 0; k < n; k++) {
+        st.balls[dest[k]] = color;
+        used.add(items[k]);
+        res.pairs.push({ id: items[k], to: dest[k], color: color });
+      }
+      st.tray = st.tray.filter((t) => !used.has(t.id));
+      st.sel = null;
+      res.moved = n;
     }
     st.moves++;
     res.ok = true;
@@ -270,6 +289,7 @@
     const inTray = trayCounts(st);
     const empt = emptyByTarget(st);
 
+    /* 1. можно поставить из лотка — ставим */
     let bestPlace = -1, bestScore = 0;
     for (let c = 0; c < L.colorCount; c++) {
       if (inTray[c] > 0 && empt.cnt[c] > 0) {
@@ -281,7 +301,7 @@
 
     const groups = allClusters(L, st.balls);
 
-    /* прямой перенос: самая выгодная группа, для чьего цвета есть пустые клетки */
+    /* 2. можно перенести группу на свободное место её цвета */
     let bestMv = null, bestMvScore = 0;
     for (const cl of groups) {
       const color = st.balls[cl[0]];
@@ -291,6 +311,7 @@
     }
     if (bestMv) return bestMv;
 
+    /* 3. иначе — в лоток */
     let best = null, bestG = -1e9;
     for (const cl of groups) {
       if (st.tray.length >= st.cap) continue;
@@ -319,9 +340,18 @@
     while (!solved(level, st.balls) && guard++ < 6000) {
       const mv = bestMove(st);
       if (!mv) return { ok: false, moves: st.moves, maxTray: maxTray, left: level.total - correctCount(level, st.balls) };
-      if (mv.type === 'place') fillAt(st, mv.cell);
-      else if (mv.type === 'move') moveDirect(st, mv.from, mv.to);
-      else grab(st, mv.cells[0]);
+      if (mv.type === 'place') {
+        const wantColor = level.cells[mv.cell].target;
+        const it = st.tray.find((t) => t.c === wantColor);
+        if (it) selectTray(st, it.id);
+        toBoard(st, mv.cell);
+      } else if (mv.type === 'move') {
+        selectBoard(st, mv.from);
+        toBoard(st, mv.to);
+      } else {
+        selectBoard(st, mv.cells[0]);
+        toTray(st);
+      }
       if (st.tray.length > maxTray) maxTray = st.tray.length;
       st.undo.length = 0;
     }
@@ -342,7 +372,9 @@
   return {
     EMPTY, CLUSTER_MAX,
     findCluster, allClusters, solved, correctCount,
-    createState, grab, fillAt, moveDirect, undo, hint, bestMove, solve, findCap,
+    createState, undo, hint, bestMove, solve, findCap,
+    selectBoard, selectTray, clearSelection, selectedCells, selectedItems,
+    toTray, toBoard, freeRun,
     trayCounts, trayInsert, snapshot, restore, pushUndo
   };
 });

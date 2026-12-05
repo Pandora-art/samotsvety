@@ -78,19 +78,11 @@
       <div class="level-info">
         <div class="level-row">
           <span id="level-label">Уровень 1</span>
-          <span class="level-stats">
-            <span id="level-count" class="mono">0 / 0</span>
-            <span id="section-count">0 / 0 частей</span>
-          </span>
+          <span id="level-count" class="mono">0 / 0</span>
         </div>
         <div class="bar"><i id="bar-fill"></i></div>
       </div>
-      <div class="game-actions">
-        <button class="icon-btn" id="btn-game-restart" aria-label="Начать уровень заново">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5"/></svg>
-        </button>
-        <button class="icon-btn" id="btn-sound" aria-label="Звук"></button>
-      </div>
+      <button class="icon-btn" id="btn-sound" aria-label="Звук"></button>
     </header>
 
     <div class="board-wrap" id="board-wrap">
@@ -106,18 +98,22 @@
       <div class="tray-box" id="tray-box">
         <div class="tray-inner"><canvas id="tray" aria-label="Кристаллы в лотке"></canvas></div>
       </div>
-      <div class="tools">
-        <button class="tool" data-tool="clear-tray" aria-label="Очистить лоток бесплатно">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M6 5l1 15h10l1-15M9 5V3h6v2M9 12l2 2 4-4"/></svg>
-          <span>Очистить лоток</span>
+      <div class="tools tools-4">
+        <button class="tool" data-tool="hint" aria-label="Подсказка">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4.9 1.1.9 1.8V16h5.2v-.3c0-.7.3-1.4.9-1.8A6 6 0 0 0 12 3Z"/></svg>
+          <span>Подсказка</span>
+        </button>
+        <button class="tool" data-tool="totray" id="btn-totray" aria-label="Отправить выделенное в лоток">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9Z"/><path d="M8 10V6.5A2.5 2.5 0 0 1 10.5 4h3A2.5 2.5 0 0 1 16 6.5V10"/></svg>
+          <span>В лоток</span>
         </button>
         <button class="tool" data-tool="undo" aria-label="Отменить ход">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12h-2" transform="translate(0 -3)"/></svg>
           <span>Отменить</span>
         </button>
-        <button class="tool" data-tool="expand-tray" aria-label="Увеличить лоток на 10 бесплатно">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h18l-1 11H4L3 9ZM7 9V5h10v4M12 12v5M9.5 14.5h5"/></svg>
-          <span>Лоток +10</span>
+        <button class="tool" data-tool="restart" aria-label="Заново">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5"/></svg>
+          <span>Заново</span>
         </button>
       </div>
     </footer>

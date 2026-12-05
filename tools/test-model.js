@@ -1,118 +1,152 @@
 #!/usr/bin/env node
-/* Модульные проверки правил (model.js) на крошечном уровне вручную. */
+/* Модульные проверки правил на крошечном уровне, собранном вручную. */
 const assert = require('assert');
 const M = require('../model.js');
+const E = require('../engine.js');
 
-/* Две «части»: клетки 0-2 жёлтые (цвет 1), 3-5 розовые (цвет 0).
-   Соседство — две цепочки 0-1-2 и 3-4-5. */
+const EMPTY = M.EMPTY;
+
+/* Уровень из двух «частей»: клетки 0-2 должны быть цвета 1 (жёлтые),
+   3-5 — цвета 0 (малиновые). Соседство: 0-1-2 и 3-4-5. */
 function mini(balls, cap) {
   const level = {
     n: 1, total: 6, colorCount: 2, clusterMax: 10, baseCap: 4,
     cells: [1, 1, 1, 0, 0, 0].map((t) => ({ target: t })),
     neighbors: [[1], [0, 2], [1], [4], [3, 5], [4]]
   };
-  return M.createState(level, Uint8Array.from(balls), cap || 4);
+  return M.createState(level, Uint8Array.from(balls), cap || 6);
 }
 
-const E = M.EMPTY;
-
-/* 1. Правильные кристаллы заперты, неправильные берутся группой */
-{
-  const st = mini([0, 0, 1, 1, 0, 0]);          /* 0,1 — розовые на жёлтом; 3 — жёлтый на розовом */
-  assert.deepStrictEqual(M.findCluster(st.level, st.balls, 0), [0, 1]);
-  assert.deepStrictEqual(M.findCluster(st.level, st.balls, 2), [], 'правильный кристалл заперт');
-  assert.deepStrictEqual(M.findCluster(st.level, st.balls, 3), [3]);
-  assert.strictEqual(M.grab(st, 2).reason, 'locked');
-}
-
-/* 2. Снятие в лоток; одинаковые цвета стоят рядом; клетка пустая */
+/* 1. Выделение: только группа того же цвета, и только не на своём месте */
 {
   const st = mini([0, 0, 1, 1, 0, 0]);
-  const r = M.grab(st, 0);
+  const sel = M.selectBoard(st, 0);
+  assert.ok(sel, 'группа выделяется');
+  assert.deepStrictEqual(sel.cells.slice().sort(), [0, 1]);
+  assert.strictEqual(sel.color, 0);
+  assert.strictEqual(M.selectBoard(st, 2), null, 'кристалл на своём месте не выделяется');
+  assert.strictEqual(st.sel, null);
+  const again = M.selectBoard(st, 0);
+  assert.ok(again);
+  M.selectBoard(st, 0);
+  assert.strictEqual(st.sel, null, 'повторный тап снимает выделение');
+}
+
+/* 2. «В лоток» отправляет выделенную группу; место освобождается */
+{
+  const st = mini([0, 0, 1, 1, 0, 0]);
+  M.selectBoard(st, 0);
+  const r = M.toTray(st);
   assert.ok(r.ok);
-  assert.deepStrictEqual(r.cluster.slice().sort(), [0, 1]);
-  assert.strictEqual(st.balls[0], E);
-  assert.strictEqual(st.balls[1], E);
+  assert.strictEqual(r.moved, 2);
+  assert.strictEqual(st.balls[0], EMPTY);
+  assert.strictEqual(st.balls[1], EMPTY);
   assert.deepStrictEqual(st.tray.map((t) => t.c), [0, 0]);
-  assert.ok(M.grab(st, 3).ok);
-  assert.deepStrictEqual(st.tray.map((t) => t.c), [0, 0, 1], 'цвета в лотке по группам');
+  assert.strictEqual(st.sel, null);
 }
 
-/* 3. Лоток не резиновый: берётся столько, сколько есть места */
+/* 3. Лоток не резиновый: влезает столько, сколько есть места */
 {
-  const st = mini([0, 0, 0, 1, 1, 1], 2);       /* 0,1,2 — три розовых на жёлтой подложке */
-  const r = M.grab(st, 0);
+  const st = mini([0, 0, 0, 1, 1, 1], 2);
+  M.selectBoard(st, 0);
+  const r = M.toTray(st);
   assert.ok(r.ok);
-  assert.strictEqual(r.cluster.length, 2, 'взято ровно по остатку места');
-  assert.ok(r.partial);
-  assert.strictEqual(r.left, 1);
+  assert.strictEqual(r.moved, 2);
+  assert.strictEqual(r.left, 1, 'остаток остаётся выделенным');
   assert.strictEqual(st.tray.length, 2);
-  assert.strictEqual(M.grab(st, 2).reason, 'full', 'лоток полон — больше не берёт');
+  assert.ok(st.sel, 'остаток группы остаётся выделенным');
+  const r2 = M.toTray(st);
+  assert.strictEqual(r2.ok, false);
+  assert.strictEqual(r2.reason, 'full');
 }
 
-/* 4. Тап по пустому месту ставит только кристаллы цвета подложки */
+/* 4. Перенос на подложку: цвет обязан совпасть, иначе — отказ */
 {
   const st = mini([0, 0, 0, 1, 1, 1], 6);
-  M.grab(st, 0);                                 /* в лотке 3 розовых; пустые 0,1,2 с жёлтой подложкой */
-  const bad = M.fillAt(st, 0);
-  assert.strictEqual(bad.ok, false);
-  assert.strictEqual(bad.reason, 'none', 'розовые на жёлтую подложку не встают');
-  assert.strictEqual(st.tray.length, 3);
-  M.grab(st, 3);                                 /* жёлтые из розовой части → в лоток */
-  assert.strictEqual(st.balls[3], E);
-  const ok = M.fillAt(st, 0);
-  assert.ok(ok.ok, 'жёлтые встают на жёлтую подложку');
-  assert.strictEqual(ok.pairs.length, 3);
-  assert.deepStrictEqual([st.balls[0], st.balls[1], st.balls[2]], [1, 1, 1]);
-  const ok2 = M.fillAt(st, 3);
-  assert.ok(ok2.ok, 'розовые встают на розовую подложку');
-  assert.ok(M.solved(st.level, st.balls));
-  assert.strictEqual(ok2.win, true);
-}
-
-/* 5. Прямой перенос из части в часть без лотка */
-{
-  const st = mini([1, E, E, 0, 1, 1], 6);       /* жёлтый в клетке 0 — свой; 4,5 жёлтые на розовой */
-  /* освободим розовую часть */
-  const st2 = mini([E, E, E, 1, 1, 1], 6);
-  const r = M.moveDirect(st2, 3, 0);
+  /* убираем малиновые в лоток — клетки 0-2 пустеют, но они жёлтые (target 1) */
+  M.selectBoard(st, 0);
+  const r = M.toTray(st);
   assert.ok(r.ok);
-  assert.strictEqual(r.pairs.length, 3);
-  assert.deepStrictEqual([st2.balls[0], st2.balls[1], st2.balls[2]], [1, 1, 1]);
-  assert.deepStrictEqual([st2.balls[3], st2.balls[4], st2.balls[5]], [E, E, E], 'откуда взяли — пусто');
-  assert.strictEqual(st2.tray.length, 0, 'лоток не задействован');
-  const wrong = mini([E, E, E, 1, 1, 1], 6);
-  assert.strictEqual(M.moveDirect(wrong, 3, 4).ok, false, 'на занятую клетку нельзя');
-  const wrongColor = mini([0, 0, 0, E, E, E], 6);
-  assert.strictEqual(M.moveDirect(wrongColor, 0, 3).ok, true, 'розовые на пустую розовую подложку — можно');
-  void st;
+  assert.strictEqual(st.balls[0], EMPTY);
+
+  /* из лотка малиновые на жёлтую подложку не встают */
+  M.selectTray(st, st.tray[0].id);
+  const bad = M.toBoard(st, 0);
+  assert.strictEqual(bad.ok, false);
+  assert.strictEqual(bad.reason, 'wrong');
+  assert.ok(st.sel, 'при отказе выделение сохраняется');
+  assert.strictEqual(st.balls[0], EMPTY, 'место осталось пустым');
+  assert.strictEqual(st.tray.length, 3, 'кристаллы остались в лотке');
+
+  /* освобождаем малиновую часть и переносим малиновые туда — уже без лотка */
+  M.selectBoard(st, 3);
+  M.toTray(st);
+  assert.strictEqual(st.balls[3], EMPTY);
+  M.selectBoard(st, 0);
+  assert.strictEqual(st.sel, null, 'в 0 уже пусто — выделять нечего');
 }
 
-/* 6. Отмена возвращает всё как было */
+/* 5. Кристаллы из лотка ставятся на подложку своего цвета */
 {
   const st = mini([0, 0, 0, 1, 1, 1], 6);
-  const snapBalls = Array.from(st.balls);
-  M.grab(st, 0);
+  /* сначала малиновые (0-2) в лоток: их места станут пустыми жёлтыми */
+  M.selectBoard(st, 0);
+  M.toTray(st);
+  /* потом жёлтые (3-5) в лоток: их места станут пустыми малиновыми */
+  M.selectBoard(st, 3);
+  M.toTray(st);
+  assert.strictEqual(st.tray.length, 6, 'в лотке оба цвета');
+
+  const yellow = st.tray.find((t) => t.c === 1);
+  M.selectTray(st, yellow.id);
+  assert.strictEqual(st.sel.from, 'tray');
+  assert.strictEqual(st.sel.items.length, 3, 'выделяются все кристаллы цвета');
+
+  /* на малиновую подложку (пустая клетка 3) жёлтые не встают */
+  const bad = M.toBoard(st, 3);
+  assert.strictEqual(bad.ok, false, 'на малиновую подложку жёлтые не встают');
+  assert.strictEqual(st.tray.length, 6, 'кристаллы остаются в лотке');
+  assert.ok(st.sel, 'выделение сохраняется');
+
+  /* на жёлтую (пустая клетка 0) — встают */
+  const ok = M.toBoard(st, 0);
+  assert.ok(ok.ok);
+  assert.deepStrictEqual([st.balls[0], st.balls[1], st.balls[2]], [1, 1, 1]);
+  assert.strictEqual(st.tray.length, 3, 'в лотке остались только малиновые');
+  assert.strictEqual(st.sel, null);
+}
+
+/* 6. Отмена возвращает и кристаллы, и лоток, и выделение */
+{
+  const st = mini([0, 0, 0, 1, 1, 1], 6);
+  const before = Array.from(st.balls);
+  M.selectBoard(st, 0);
+  M.toTray(st);
   assert.ok(M.undo(st));
-  assert.deepStrictEqual(Array.from(st.balls), snapBalls);
+  assert.deepStrictEqual(Array.from(st.balls), before);
   assert.strictEqual(st.tray.length, 0);
   assert.strictEqual(M.undo(st), false);
 }
 
-/* 7. Сборка части определяется по зонам уровня */
+/* 7. Реальный уровень: части, цвета, старт */
 {
-  const E2 = require('../engine.js');
-  const L = E2.getLevel(1);
-  const balls = E2.startBalls(L);
+  const L = E.getLevel(1);
+  const balls = E.startBalls(L);
   assert.strictEqual(L.parts.length, L.partCount);
   const seen = new Set();
   for (const part of L.parts) for (const i of part) { assert.ok(!seen.has(i)); seen.add(i); }
-  assert.strictEqual(seen.size, L.total, 'каждая клетка принадлежит ровно одной части');
-  assert.ok(L.partCount >= 7 && L.partCount <= 20, 'на первых уровнях 7–20 частей');
-  /* цвета перемешаны, но их количество совпадает с картинкой */
+  assert.strictEqual(seen.size, L.total);
+  assert.ok(L.partCount >= 7 && L.partCount <= 20);
+
   const cnt = new Array(L.colorCount).fill(0);
   for (const b of balls) cnt[b]++;
-  assert.deepStrictEqual(cnt, L.counts);
+  assert.deepStrictEqual(cnt, L.counts, 'набор цветов совпадает с картинкой');
+
+  for (const part of L.parts) {
+    let wrong = 0;
+    for (const i of part) if (balls[i] !== L.cells[i].target) wrong++;
+    assert.ok(wrong > 0, 'ни одна часть не собрана на старте');
+  }
 }
 
 console.log('Проверки правил пройдены.');

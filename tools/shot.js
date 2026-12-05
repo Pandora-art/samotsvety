@@ -6,7 +6,7 @@ const CHROME = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Conten
 fs.mkdirSync('docs/screenshots', { recursive: true });
 const shots = [
   ['01-home', ''],
-  ['02-game', 'level=100&play=70'],
+  ['02-game', 'level=100&pick=1'],
   ['03-stages', 'screen=stages'],
   ['04-win', 'level=1&auto=1']
 ];

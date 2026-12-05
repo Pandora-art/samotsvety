@@ -1,12 +1,12 @@
 {
-  "played": 1200,
-  "ok": 1200,
+  "played": 480,
+  "ok": 480,
   "bad": [],
-  "avgMoves": 175.25583333333333,
+  "avgMoves": 235.10625,
   "kinds": {
-    "place": 25623,
-    "move": 159842,
-    "grab": 24842
+    "place": 15708,
+    "move": 81438,
+    "grab": 15705
   },
-  "maxTray": 31
+  "maxTray": 9
 }
