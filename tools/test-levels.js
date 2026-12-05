@@ -1,63 +1,71 @@
-// Проверка всех 2400 уровней: целостность мозаики, цвета, соседи, уникальность.
+#!/usr/bin/env node
+/* Проверка всех 2400 уровней: целостность картинки, части фигуры, соседи, уникальность. */
 const E = require('../engine.js');
 
 let fails = 0;
-const stats = { minCells: 1e9, maxCells: 0, total: 0, palettes: {} };
 const t0 = Date.now();
 const seen = new Set();
+const st = { minCells: 1e9, maxCells: 0, minParts: 99, maxParts: 0, bands: { a: [99, 0], b: [99, 0], c: [99, 0], d: [99, 0] } };
+
+function fail(n, msg) { fails++; if (fails <= 20) console.log('FAIL', n, msg); }
 
 for (let n = 1; n <= E.LEVEL_COUNT; n++) {
   const L = E.getLevel(n);
-  stats.total++;
-  stats.minCells = Math.min(stats.minCells, L.total);
-  stats.maxCells = Math.max(stats.maxCells, L.total);
-  stats.palettes[L.paletteName] = (stats.palettes[L.paletteName] || 0) + 1;
+  st.minCells = Math.min(st.minCells, L.total);
+  st.maxCells = Math.max(st.maxCells, L.total);
+  st.minParts = Math.min(st.minParts, L.partCount);
+  st.maxParts = Math.max(st.maxParts, L.partCount);
+  const band = n <= 100 ? 'a' : n <= 500 ? 'b' : n <= 1500 ? 'c' : 'd';
+  st.bands[band][0] = Math.min(st.bands[band][0], L.partCount);
+  st.bands[band][1] = Math.max(st.bands[band][1], L.partCount);
 
-  const err = [];
-  if (!L.cells.length) err.push('нет ячеек');
-  if (L.total < 80) err.push('мало ячеек: ' + L.total);
-  if (L.colors.length < 3) err.push('мало цветов: ' + L.colors.length);
-  if (L.colorCount !== L.colors.length) err.push('colorCount mismatch');
-  if (L.colors.some((c) => !/^#[0-9a-fA-F]{6}$/.test(c))) err.push('плохой цвет ' + L.colors);
-  const used = new Set(L.cells.map((c) => c.v));
-  if (used.size < 3) err.push('использовано ' + used.size + ' цветов');
-  for (const u of used) if (u < 0 || u >= L.colors.length) err.push('индекс цвета ' + u);
-  const sum = L.counts.reduce((a, b) => a + b, 0);
-  if (sum !== L.total) err.push('счётчики ' + sum + ' != ' + L.total);
-  if (!isFinite(L.beadUnit) || L.beadUnit <= 0) err.push('beadUnit');
-  for (const c of L.cells) if (!isFinite(c.x) || !isFinite(c.y)) { err.push('NaN координаты'); break; }
+  if (L.total < 300) fail(n, 'мало кристаллов: ' + L.total);
+  if (L.colors.length < 5) fail(n, 'мало цветов');
+  if (L.colors.some((c) => !/^#[0-9a-fA-F]{6}$/.test(c))) fail(n, 'плохой цвет');
+  if (L.counts.reduce((a, b) => a + b, 0) !== L.total) fail(n, 'счётчики цветов не сходятся');
+  if (L.neighbors.length !== L.total) fail(n, 'neighbors');
+
+  /* соседство симметрично и без самоссылок */
   for (let i = 0; i < L.total; i++) {
     for (const j of L.neighbors[i]) {
-      if (!L.neighbors[j].includes(i)) { err.push('асимметричные соседи'); break; }
+      if (j === i) { fail(n, 'сосед сам себе'); break; }
+      if (L.neighbors[j].indexOf(i) < 0) { fail(n, 'несимметричное соседство ' + i + '-' + j); break; }
     }
   }
 
-  /* сигнатура уровня: фигура, палитра, размер и раскладка цветов */
-  let hsig = 2166136261;
-  for (let i = 0; i < L.total; i++) {
-    const c = L.cells[i];
-    hsig = Math.imul(hsig ^ (Math.round(c.x * 1000) + Math.round(c.y * 1000) * 7 + c.v * 131), 16777619);
-  }
-  const sig = L.figure + '|' + L.paletteName + '|' + L.total + '|' + L.colors.join(',') + '|' + (hsig >>> 0);
-  if (seen.has(sig)) err.push('дубликат сигнатуры ' + sig);
+  /* части: непересекающиеся, связные, одного цвета, не мельче 4 */
+  const owner = new Int32Array(L.total).fill(-1);
+  L.parts.forEach((g, p) => g.forEach((i) => { if (owner[i] >= 0) fail(n, 'клетка в двух частях'); owner[i] = p; }));
+  if (owner.some((v) => v < 0)) fail(n, 'клетка без части');
+  L.parts.forEach((g, p) => {
+    if (g.length < 4) fail(n, 'крошечная часть ' + p + ': ' + g.length);
+    const color = L.cells[g[0]].target;
+    const set = new Set(g);
+    const q = [g[0]], vis = new Set([g[0]]);
+    for (let h = 0; h < q.length; h++) for (const j of L.neighbors[q[h]]) if (set.has(j) && !vis.has(j)) { vis.add(j); q.push(j); }
+    if (vis.size !== g.length) fail(n, 'часть ' + p + ' не связна');
+    if (g.some((i) => L.cells[i].target !== color)) fail(n, 'часть ' + p + ' разноцветная');
+  });
+  if (n <= 100 && (L.partCount < 7 || L.partCount > 20)) fail(n, 'частей на 1–100: ' + L.partCount);
+
+  /* перемешанный старт: цвета те же, что в картинке, и не «уже собрано» */
+  const b = E.startBalls(L);
+  const cnt = new Array(L.colorCount).fill(0);
+  for (const v of b) cnt[v]++;
+  if (cnt.some((v, i) => v !== L.counts[i])) fail(n, 'раскладка меняет число цветов');
+  let correct = 0;
+  for (let i = 0; i < L.total; i++) if (b[i] === L.cells[i].target) correct++;
+  const shareOk = correct / L.total;
+  if (shareOk < 0.55) fail(n, 'слишком сильно перемешано: ' + correct + '/' + L.total);
+  if (shareOk > 0.95) fail(n, 'почти собрано на старте: ' + correct + '/' + L.total);
+
+  const sig = [L.figure, L.paletteName, L.total, L.colors.join(','), E.hash(L.cells.map((c) => c.target).join(''))].join('|');
+  if (seen.has(sig)) fail(n, 'дубликат сигнатуры');
   seen.add(sig);
-
-  if (err.length) {
-    fails++;
-    if (fails <= 12) console.log('FAIL', n, err.join('; '));
-  }
 }
 
-if (E.getLevel(74).figureTitle !== 'Подарок с шариком') {
-  fails++;
-  console.log('FAIL', 74, 'нет тематической фигуры подарка с шариком');
-}
-
-const dt = Date.now() - t0;
-const avg = Math.round(E.LEVEL_COUNT / Math.max(1, Object.keys(stats.palettes).length));
-console.log('уровней:', stats.total, 'ошибок:', fails);
-console.log('ячеек: min', stats.minCells, 'max', stats.maxCells);
-console.log('время:', dt + 'ms', 'на уровень:', (dt / E.LEVEL_COUNT).toFixed(2) + 'ms');
-console.log('палитры использованы:', Object.keys(stats.palettes).length, 'из', E.PALETTES.length);
-console.log('разных сигнатур:', seen.size);
-if (fails) process.exit(1);
+console.log('уровней:', E.LEVEL_COUNT, 'ошибок:', fails);
+console.log('кристаллов: min', st.minCells, 'max', st.maxCells);
+console.log('частей: min', st.minParts, 'max', st.maxParts, '| по диапазонам 1–100 / 101–500 / 501–1500 / 1501–2400:', JSON.stringify(st.bands));
+console.log('разных сигнатур:', seen.size, 'время:', Date.now() - t0, 'мс');
+process.exit(fails ? 1 : 0);

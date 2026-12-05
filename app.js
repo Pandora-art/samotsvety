@@ -1,13 +1,14 @@
 /* ==========================================================================
-   ШАРИКИ — приложение
-   Внизу — поле с перемешанными шариками. Связные группы уходят в лоток,
-   совпавшие по цвету шарики занимают открытые места картинки.
+   КРИСТАЛЛЫ — приложение
+   Картинка собрана из шестигранных кристаллов, но цвета перемешаны.
+   Тап по группе не на своём месте — она уходит в лоток. Тап по пустому
+   месту — подходящие кристаллы из лотка встают туда.
    ========================================================================== */
 (function () {
   'use strict';
 
-  const E = window.SamotsvetyEngine;
-  const M = window.SamotsvetyModel;
+  const E = window.KristallyEngine;
+  const M = window.KristallyModel;
   const LEVELS = E.LEVEL_COUNT;
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -22,7 +23,7 @@
     load() {
       let raw = null;
       try { if (window.AndroidStore && window.AndroidStore.load) raw = window.AndroidStore.load(); } catch (e) { raw = null; }
-      if (!raw) raw = window.__SAMOTSVETY_STATE__ || null;
+      if (!raw) raw = window.__KRISTALLY_STATE__ || null;
       if (!raw) {
         try { raw = localStorage.getItem('kristally.v1'); } catch (e) { raw = null; }
       }
@@ -95,7 +96,11 @@
       [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) =>
         setTimeout(() => this.note(f, 0.55, 'triangle', 0.34), i * 95));
     },
-    tap() { this.note(880, 0.06, 'sine', 0.1); }
+    tap() { this.note(880, 0.06, 'sine', 0.1); },
+    wrong() {
+      this.note(210, 0.14, 'square', 0.1);
+      setTimeout(() => this.note(160, 0.18, 'square', 0.09), 90);
+    }
   };
 
   /* ------------------------------- утилиты ------------------------------- */
@@ -108,57 +113,22 @@
     const [r, g, b] = hexToRgb(h);
     return 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
   }
-  function mixHex(a, b, t) {
-    const A = hexToRgb(a), B = hexToRgb(b);
-    const f = (i) => Math.round(A[i] + (B[i] - A[i]) * t).toString(16).padStart(2, '0');
-    return '#' + f(0) + f(1) + f(2);
-  }
   function shade(h, amt) {
     const [r, g, b] = hexToRgb(h);
     const f = (v) => Math.round(clamp(amt > 0 ? v + (255 - v) * amt : v * (1 + amt), 0, 255));
     return 'rgb(' + f(r) + ',' + f(g) + ',' + f(b) + ')';
   }
-  function beadPath(ctx, cx, cy, r) {
+  /* шестигранник с вершиной вверх; rot — небольшой поворот в радианах */
+  function hexPath(ctx, cx, cy, r, rot) {
     ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    for (let i = 0; i < 6; i++) {
+      const a = (rot || 0) - Math.PI / 2 + (i * Math.PI) / 3;
+      const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
     ctx.closePath();
   }
-
-  function drawMarble(ctx, cx, cy, r, color, tone, variant) {
-    const body = mixHex(color, tone > 1 ? '#ffffff' : '#221636', Math.abs(tone - 1) * 0.5);
-    ctx.save();
-    ctx.shadowColor = 'rgba(25,20,45,0.3)';
-    ctx.shadowBlur = r * 0.24;
-    ctx.shadowOffsetY = r * 0.12;
-    beadPath(ctx, cx, cy, r);
-    const base = ctx.createRadialGradient(cx - r * 0.34, cy - r * 0.38, r * 0.04, cx + r * 0.08, cy + r * 0.12, r * 1.08);
-    base.addColorStop(0, '#ffffff');
-    base.addColorStop(0.13, shade(body, 0.48));
-    base.addColorStop(0.62, body);
-    base.addColorStop(1, shade(body, -0.48));
-    ctx.fillStyle = base;
-    ctx.fill();
-    ctx.shadowColor = 'transparent';
-    ctx.shadowBlur = 0;
-    ctx.shadowOffsetY = 0;
-
-    const glintX = cx - r * (0.32 - ((variant || 0) % 3) * 0.05);
-    const glintY = cy - r * 0.34;
-    ctx.beginPath();
-    ctx.ellipse(glintX, glintY, r * 0.24, r * 0.15, -0.55, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.78)';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(glintX + r * 0.22, glintY + r * 0.16, r * 0.065, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    ctx.fill();
-
-    beadPath(ctx, cx, cy, r * 0.97);
-    ctx.strokeStyle = 'rgba(28,20,48,0.25)';
-    ctx.lineWidth = Math.max(0.55, r * 0.055);
-    ctx.stroke();
-    ctx.restore();
-  }
+  const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
   const easeOutBack = (t) => {
     const c1 = 1.70158, c3 = c1 + 1;
     return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
@@ -173,409 +143,535 @@
     } catch (e) { /* ок */ }
   }
 
-  function toast(msg) {
+  function toast(msg, ms) {
     const el = $('#toast');
     el.textContent = msg;
     el.classList.add('show');
     clearTimeout(el._t);
-    el._t = setTimeout(() => el.classList.remove('show'), 1900);
+    el._t = setTimeout(() => el.classList.remove('show'), ms || 2100);
+  }
+
+  /* --------------------------- гранёный кристалл -------------------------- */
+
+  /* Шестигранный камень: 6 граней от центра, светлая площадка, блик. */
+  const gemCache = new Map();
+
+  function gemSprite(color, R, dpr, rotIdx) {
+    const key = color + '|' + R.toFixed(1) + '|' + dpr + '|' + rotIdx;
+    let g = gemCache.get(key);
+    if (g) return g;
+    const size = Math.ceil(R * 2.4);
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = Math.ceil(size * dpr);
+    const x = cv.getContext('2d');
+    x.scale(dpr, dpr);
+    const c = size / 2, r = R * 0.93;
+    const rot = (rotIdx - 1) * 0.1;
+
+    x.save();
+    x.shadowColor = 'rgba(34,24,60,0.4)';
+    x.shadowBlur = R * 0.3;
+    x.shadowOffsetY = R * 0.12;
+    hexPath(x, c, c, r, rot);
+    x.fillStyle = shade(color, -0.25);
+    x.fill();
+    x.restore();
+
+    const body = x.createLinearGradient(c - r, c - r, c + r, c + r);
+    body.addColorStop(0, shade(color, 0.36));
+    body.addColorStop(0.55, color);
+    body.addColorStop(1, shade(color, -0.4));
+    hexPath(x, c, c, r, rot);
+    x.fillStyle = body;
+    x.fill();
+
+    x.save();
+    hexPath(x, c, c, r, rot);
+    x.clip();
+    for (let i = 0; i < 6; i++) {
+      const a0 = rot - Math.PI / 2 + (i * Math.PI) / 3, a1 = a0 + Math.PI / 3;
+      x.beginPath();
+      x.moveTo(c, c);
+      x.lineTo(c + Math.cos(a0) * r * 1.06, c + Math.sin(a0) * r * 1.06);
+      x.lineTo(c + Math.cos(a1) * r * 1.06, c + Math.sin(a1) * r * 1.06);
+      x.closePath();
+      const lit = Math.cos((a0 + a1) / 2 + Math.PI * 0.75); /* свет сверху-слева */
+      x.fillStyle = lit > 0
+        ? 'rgba(255,255,255,' + (0.05 + lit * 0.3) + ')'
+        : 'rgba(20,8,40,' + (-lit * 0.3) + ')';
+      x.fill();
+    }
+    const tr = r * 0.5;
+    hexPath(x, c - r * 0.03, c - r * 0.05, tr, rot);
+    const tg = x.createLinearGradient(c - tr, c - tr, c + tr, c + tr);
+    tg.addColorStop(0, 'rgba(255,255,255,0.62)');
+    tg.addColorStop(1, 'rgba(255,255,255,0.05)');
+    x.fillStyle = tg;
+    x.fill();
+    x.beginPath();
+    x.ellipse(c - r * 0.26, c - r * 0.34, r * 0.16, r * 0.09, -0.6, 0, Math.PI * 2);
+    x.fillStyle = 'rgba(255,255,255,0.88)';
+    x.fill();
+    x.restore();
+
+    hexPath(x, c, c, r * 0.985, rot);
+    x.strokeStyle = 'rgba(22,12,44,0.42)';
+    x.lineWidth = Math.max(0.7, R * 0.08);
+    x.lineJoin = 'round';
+    x.stroke();
+
+    g = { cv: cv, size: size };
+    gemCache.set(key, g);
+    return g;
+  }
+
+  /* ------------------------ геометрия фигуры (контур) --------------------- */
+
+  function traceShape(ctx, s, T) {
+    const X = (v) => T.cx + (v - T.mx) * T.k * T.scale;
+    const Y = (v) => T.cy + (v - T.my) * T.k * T.scale;
+    ctx.beginPath();
+    if (s.t === 'e') {
+      ctx.ellipse(X(s.x), Y(s.y), s.rx * T.k * T.scale, s.ry * T.k * T.scale, 0, 0, Math.PI * 2);
+    } else {
+      for (let i = 0; i < s.pts.length; i += 2) {
+        if (i === 0) ctx.moveTo(X(s.pts[0]), Y(s.pts[1])); else ctx.lineTo(X(s.pts[i]), Y(s.pts[i + 1]));
+      }
+      ctx.closePath();
+    }
+  }
+
+  /* рамка фигуры в нормализованных координатах уровня */
+  function figureBox(level) {
+    const T = level.transform;
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    level.figureDef.parts.forEach((part) => part.shapes.forEach((s) => {
+      let b;
+      if (s.t === 'e') b = [s.x - s.rx, s.y - s.ry, s.x + s.rx, s.y + s.ry];
+      else {
+        b = [1e9, 1e9, -1e9, -1e9];
+        for (let i = 0; i < s.pts.length; i += 2) {
+          b[0] = Math.min(b[0], s.pts[i]); b[2] = Math.max(b[2], s.pts[i]);
+          b[1] = Math.min(b[1], s.pts[i + 1]); b[3] = Math.max(b[3], s.pts[i + 1]);
+        }
+      }
+      x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]);
+    }));
+    return [(x0 - T.mx) * T.k, (y0 - T.my) * T.k, (x1 - T.mx) * T.k, (y1 - T.my) * T.k];
+  }
+
+  /* слой цветных областей и слой тёмного контура (рисуем один раз на размер) */
+  function buildFigureLayers(level, T, W, H, dpr) {
+    const mk = () => {
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(W * dpr);
+      cv.height = Math.round(H * dpr);
+      const x = cv.getContext('2d');
+      x.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { cv: cv, x: x };
+    };
+    const reg = mk(), out = mk();
+    const fig = level.figureDef;
+    const lw = Math.max(2, T.R * 0.36);
+
+    fig.parts.forEach((part) => {
+      const col = level.colors[clamp(part.slot, 0, level.colors.length - 1)];
+      part.shapes.forEach((s) => {
+        traceShape(reg.x, s, T);
+        reg.x.fillStyle = col;
+        reg.x.fill();
+      });
+
+      /* контур этой части лежит СНАРУЖИ неё и перекрывает старые линии под ней */
+      out.x.save();
+      out.x.globalCompositeOperation = 'destination-out';
+      part.shapes.forEach((s) => { traceShape(out.x, s, T); out.x.fill(); });
+      out.x.restore();
+
+      out.x.save();
+      out.x.lineJoin = 'round';
+      out.x.lineCap = 'round';
+      out.x.lineWidth = lw * 2;
+      out.x.strokeStyle = '#2a2236';
+      part.shapes.forEach((s) => { traceShape(out.x, s, T); out.x.stroke(); });
+      out.x.globalCompositeOperation = 'destination-out';
+      part.shapes.forEach((s) => { traceShape(out.x, s, T); out.x.fill(); });
+      out.x.restore();
+    });
+    return { region: reg.cv, outline: out.cv };
   }
 
   /* ------------------------------- доска --------------------------------- */
-
-  const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
 
   class Board {
     constructor(canvas) {
       this.canvas = canvas;
       this.ctx = canvas.getContext('2d');
       this.level = null;
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-      this.sprites = new Map();
-      this.particles = [];
-      this.sel = null;
-      this.selT = 0;
-      this.hintCells = null;
-      this.hintUntil = 0;
-      this.hintOn = true;
-      this.hoverPart = -1;
-      this.running = false;
-      this.lastT = 0;
+      this.st = null;
       this.game = null;
-      this.flyingMarbles = new Set();
-      this.loop = this.loop.bind(this);
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      this.vis = null;      /* что реально нарисовано в клетке: 0 пусто, иначе цвет+1 */
+      this.popAt = null;
+      this.px = null; this.py = null;
+      this.hintOn = true;
+      this.hintCells = null; this.hintUntil = 0;
+      this.flashCells = null; this.flashUntil = 0; this.flashColor = '#ff5a5a';
       this.bind();
     }
 
     bind() {
-      const c = this.canvas;
-      c.addEventListener('contextmenu', (e) => e.preventDefault());
-      c.addEventListener('pointerdown', (e) => {
+      this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+      /* тап — группа уходит в лоток; перетаскивание на пустое место
+         подходящего цвета — прямой перенос из части в часть */
+      const at = (e) => {
+        const r = this.canvas.getBoundingClientRect();
+        return { x: e.clientX - r.left, y: e.clientY - r.top };
+      };
+      this.canvas.addEventListener('pointerdown', (e) => {
         if (!this.level || !this.game) return;
         e.preventDefault();
-        const p = this.pos(e);
+        const p = at(e);
         const i = this.pick(p.x, p.y);
-        if (i >= 0) this.game.boardTap(i);
+        if (i < 0) return;
+        this.drag = { i: i, x0: p.x, y0: p.y, moved: false, id: e.pointerId };
+        try { this.canvas.setPointerCapture(e.pointerId); } catch (err) { /* ок */ }
       });
-      c.addEventListener('pointermove', (e) => {
-        if (!this.level) return;
-        const p = this.pos(e);
-        const cell = this.pick(p.x, p.y);
-        this.hoverPart = cell >= 0 ? this.level.cells[cell].part : -1;
+      this.canvas.addEventListener('pointermove', (e) => {
+        const d = this.drag;
+        if (!d || d.id !== e.pointerId) return;
+        const p = at(e);
+        if (!d.moved && Math.hypot(p.x - d.x0, p.y - d.y0) > 12) {
+          if (!this.game.canDrag(d.i)) { this.drag = null; return; }
+          d.moved = true;
+          d.cells = this.game.dragGroup(d.i);
+        }
+        if (d.moved) { d.x = p.x; d.y = p.y; }
       });
-      c.addEventListener('pointerleave', () => { this.hoverPart = -1; });
+      const finish = (e, cancel) => {
+        const d = this.drag;
+        if (!d || d.id !== e.pointerId) return;
+        this.drag = null;
+        if (cancel) return;
+        const p = at(e);
+        if (!d.moved) { this.game.boardTap(d.i); return; }
+        const to = this.pick(p.x, p.y);
+        this.game.boardDrop(d.i, to);
+      };
+      this.canvas.addEventListener('pointerup', (e) => finish(e, false));
+      this.canvas.addEventListener('pointercancel', (e) => finish(e, true));
       const ro = new ResizeObserver(() => this.layout());
       ro.observe(this.canvas.parentElement);
     }
 
-    pos(e) {
-      const r = this.canvas.getBoundingClientRect();
-      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    start() { if (this.game) this.game.startLoop(); }
+    stop() { if (this.game) this.game.stopLoop(); }
+
+    setLevel(level, st) {
+      this.level = level;
+      this.st = st;
+      this.hintCells = null;
+      this.flashCells = null;
+      this.drag = null;
+      this.shineAt = 0;
+      this.syncAll();
+      /* на старте все кристаллы «живые»: части становятся плоской мозаикой
+         только когда игрок действительно их собрал */
+      this.zoneDone = new Uint8Array(level.partCount);
+      this.zoneAt = new Float64Array(level.partCount);
+      this.layout();
+      this.kick(3000);
     }
 
-    setLevel(level, state) {
-      this.level = level;
-      this.state = state;
-      this.filled = state.sourcePresent;
-      this.sortedPresent = state.sortedPresent;
-      this.colors = state.colors;
-      this.animAt = new Float64Array(level.total);
-      this.remaining = level.counts.slice();
-      this.filledCount = state.sourceRemaining;
-      this.particles.length = 0;
-      for (const marble of this.flyingMarbles) marble.remove();
-      this.flyingMarbles.clear();
-      this.sel = null;
-      this.hintCells = null;
-      this.sprites.clear();
-      this.layout();
-      this.start();
+    /* перерисовываем только пока что-то меняется */
+    kick(ms) { this.animUntil = Math.max(this.animUntil || 0, performance.now() + (ms || 800)); }
+
+    needsDraw(now) {
+      if (!this.level) return false;
+      if (now < (this.animUntil || 0)) return true;
+      if (this.drag && this.drag.moved) return true;
+      if (this.hintCells && now < this.hintUntil) return true;
+      if (this.flashCells && now < this.flashUntil) return true;
+      if (this.shineAt && now - this.shineAt < 1200) return true;
+      return now - (this.lastDraw || 0) > 400;
+    }
+
+    syncAll() {
+      const L = this.level, st = this.st;
+      this.vis = new Uint8Array(L.total);
+      for (let i = 0; i < L.total; i++) this.vis[i] = st.balls[i] === M.EMPTY ? 0 : st.balls[i] + 1;
+    }
+
+    /* кристаллы «сыплются» сверху вниз при старте уровня */
+    intro(now) {
+      const L = this.level;
+      this.kick(2600);
+      this.popAt = new Float64Array(L.total);
+      for (let i = 0; i < L.total; i++) {
+        this.popAt[i] = now + 120 + (L.cells[i].y + 1) * 260 + ((i * 37) % 11) * 8;
+      }
     }
 
     layout() {
       if (!this.level) return;
       const wrap = this.canvas.parentElement;
       const rect = wrap.getBoundingClientRect();
-      const w = Math.max(1, Math.round(rect.width));
-      const h = Math.max(1, Math.round(rect.height));
-      this.W = w; this.H = h;
+      const W = Math.max(1, Math.round(rect.width));
+      const H = Math.max(1, Math.round(rect.height));
+      this.W = W; this.H = H;
       this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-      this.canvas.width = Math.round(w * this.dpr);
-      this.canvas.height = Math.round(h * this.dpr);
-      this.canvas.style.width = w + 'px';
-      this.canvas.style.height = h + 'px';
+      this.canvas.width = Math.round(W * this.dpr);
+      this.canvas.height = Math.round(H * this.dpr);
+      this.canvas.style.width = W + 'px';
+      this.canvas.style.height = H + 'px';
 
-      const cells = this.level.cells;
-      let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
-      for (const c of cells) {
-        minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x);
-        minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y);
+      const L = this.level, u = L.beadUnit;
+      /* границы берём по КОНТУРУ фигуры и по клеткам — что шире */
+      const fb = figureBox(L);
+      let minX = fb[0], maxX = fb[2], minY = fb[1], maxY = fb[3];
+      for (const c of L.cells) {
+        minX = Math.min(minX, c.x - (Math.sqrt(3) / 2) * u); maxX = Math.max(maxX, c.x + (Math.sqrt(3) / 2) * u);
+        minY = Math.min(minY, c.y - u); maxY = Math.max(maxY, c.y + u);
       }
-      const bw = Math.max(0.001, maxX - minX), bh = Math.max(0.001, maxY - minY);
-      const u = this.level.beadUnit;
-      const pad = 10;
-      const scale = Math.min((w - pad * 2) / (bw + 2 * u), (h - pad * 2) / (bh + 2 * u));
+      const bw = Math.max(0.001, maxX - minX);
+      const bh = Math.max(0.001, maxY - minY);
+      const pad = 22;
+      const scale = Math.min((W - pad * 2) / bw, (H - pad * 2) / bh);
       this.scale = scale;
-      this.cx = w / 2 - ((minX + maxX) / 2) * scale;
-      this.cy = h / 2 - ((minY + maxY) / 2) * scale;
-      this.beadPix = u * scale;
+      this.cx = W / 2 - ((minX + maxX) / 2) * scale;
+      this.cy = H / 2 - ((minY + maxY) / 2) * scale;
+      this.R = u * scale;
 
-      this.sprites.clear();
-      this.buildPaths();
-    }
-
-    edgePath(edges) {
-      const s = this.scale, cx = this.cx, cy = this.cy;
-      const p = new Path2D();
-      for (const e of edges) {
-        const px = cx + e.x * s, py = cy + e.y * s;
-        const nx = Math.cos(e.ang), ny = Math.sin(e.ang);
-        const ex = -ny, ey = nx;
-        const half = (this.level.beadUnit * s) / 2;
-        p.moveTo(px + ex * half, py + ey * half);
-        p.lineTo(px - ex * half, py - ey * half);
-      }
-      return p;
-    }
-
-    buildPaths() {
-      this.pathPart = this.edgePath(this.level.edgesPart);
-      this.pathFacet = this.edgePath(this.level.edgesFacet);
-    }
-
-    makeBead(color, tone, variant) {
-      const R = Math.max(2, this.beadPix);
-      const size = Math.ceil(R * 2.8);
-      const dpr = this.dpr;
-      const cv = document.createElement('canvas');
-      cv.width = cv.height = Math.ceil(size * dpr);
-      const x = cv.getContext('2d');
-      x.scale(dpr, dpr);
-      const c = size / 2;
-      drawMarble(x, c, c, R * 1.02, color, tone, variant);
-      return { cv, size };
-    }
-
-    sprite(color, tone, variant) {
-      const bucket = Math.round(clamp(tone, 0.72, 1.16) * 10);
-      const v = variant || 0;
-      const key = color + ':' + bucket + ':' + v;
-      let sp = this.sprites.get(key);
-      if (!sp) {
-        sp = this.makeBead(color, bucket / 10, v);
-        this.sprites.set(key, sp);
-      }
-      return sp;
-    }
-
-    start() {
-      if (this.running) return;
-      this.running = true;
-      this.lastT = performance.now();
-      requestAnimationFrame(this.loop);
-    }
-
-    stop() { this.running = false; }
-
-    loop(t) {
-      if (!this.running) return;
-      const dt = Math.min(48, t - this.lastT) / 1000;
-      this.lastT = t;
-      this.draw(t, dt);
-      requestAnimationFrame(this.loop);
-    }
-
-    draw(now, dt) {
-      if (!this.level) return;
-      const ctx = this.ctx, L = this.level;
-      const R = this.beadPix;
-      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      ctx.clearRect(0, 0, this.W, this.H);
-
-      /* мягкое свечение под картинкой */
-      const bg = ctx.createRadialGradient(this.W / 2, this.H * 0.46, R, this.W / 2, this.H * 0.46, Math.max(this.W, this.H) * 0.62);
-      bg.addColorStop(0, 'rgba(255,255,255,0.72)');
-      bg.addColorStop(0.6, 'rgba(255,255,255,0.16)');
-      bg.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, this.W, this.H);
-
-      const pulse = 0.55 + 0.45 * Math.sin(now / 210);
-      const hintOn = this.hintOn && this.hintCells && now < this.hintUntil;
-      const hintSet = hintOn ? new Set(this.hintCells) : null;
-
+      this.px = new Float32Array(L.total);
+      this.py = new Float32Array(L.total);
       for (let i = 0; i < L.total; i++) {
-        if (this.filled[i] || this.sortedPresent[i]) continue;
-        const c = L.cells[i];
-        const px = this.cx + c.x * this.scale;
-        const py = this.cy + c.y * this.scale;
-        beadPath(ctx, px, py, R * 0.82);
-        ctx.fillStyle = shade(L.colors[c.v], -0.18);
-        ctx.fill();
+        this.px[i] = this.cx + L.cells[i].x * scale;
+        this.py[i] = this.cy + L.cells[i].y * scale;
       }
+      gemCache.clear();
+      const T = { cx: this.cx, cy: this.cy, scale: scale, mx: L.transform.mx, my: L.transform.my, k: L.transform.k, R: this.R };
+      const layers = buildFigureLayers(L, T, W, H, this.dpr);
+      this.regionCv = layers.region;
+      this.outlineCv = layers.outline;
 
+      /* швы между частями фигуры: тонкие тёмные линии по рёбрам сот там,
+         где область одного цвета разрезана на отдельные части */
+      const ox = layers.outline.getContext('2d');
+      ox.save();
+      ox.lineCap = 'round';
+      ox.strokeStyle = '#2a2236';
+      ox.lineWidth = Math.max(1.4, this.R * 0.2);
+      ox.beginPath();
       for (let i = 0; i < L.total; i++) {
-        if (!this.sortedPresent[i]) continue;
-        const c = L.cells[i];
-        const px = this.cx + c.x * this.scale;
-        const py = this.cy + c.y * this.scale;
-        const sp = this.sprite(L.colors[c.v], c.tone, i % 3);
-        ctx.drawImage(sp.cv, px - sp.size / 2, py - sp.size / 2, sp.size, sp.size);
-      }
-
-      /* неотсортированные шарики */
-      for (let i = 0; i < L.total; i++) {
-        if (!this.filled[i]) continue;
-        const c = L.cells[i];
-        const px = this.cx + c.x * this.scale;
-        const py = this.cy + c.y * this.scale;
-        const t = clamp((now - this.animAt[i]) / 240, 0, 1);
-        const sp = this.sprite(L.colors[this.colors[i]], c.tone, i % 3);
-        const k = 0.86 + 0.14 * easeOutBack(t);
-        const sz = sp.size * k;
-        ctx.drawImage(sp.cv, px - sz / 2, py - sz / 2, sz, sz);
-        if (hintSet && hintSet.has(i)) {
-          ctx.globalAlpha = 0.35 + 0.4 * pulse;
-          ctx.beginPath();
-          ctx.arc(px, py, R * 1.35, 0, Math.PI * 2);
-          ctx.fillStyle = rgba(L.colors[c.v], 0.8);
-          ctx.fill();
-          ctx.globalAlpha = 1;
+        const nb = L.neighbors[i];
+        for (let k = 0; k < nb.length; k++) {
+          const j = nb[k];
+          if (j < i) continue;
+          if (L.cells[i].zone === L.cells[j].zone) continue;
+          const mx = (this.px[i] + this.px[j]) / 2, my = (this.py[i] + this.py[j]) / 2;
+          const dx = this.px[j] - this.px[i], dy = this.py[j] - this.py[i];
+          const len = Math.hypot(dx, dy) || 1;
+          const nx = -dy / len, ny = dx / len;
+          const h = this.R / 2;
+          ox.moveTo(mx - nx * h, my - ny * h);
+          ox.lineTo(mx + nx * h, my + ny * h);
         }
       }
-
-      /* тёмный контур фигуры, как обводка на картинке-референсе */
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      if (this.pathFacet) {
-        ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-        ctx.lineWidth = Math.max(0.7, R * 0.07);
-        ctx.stroke(this.pathFacet);
-      }
-      ctx.strokeStyle = 'rgba(30,26,52,0.46)';
-      ctx.lineWidth = Math.max(1.2, R * 0.18);
-      ctx.stroke(this.pathPart);
-
-      /* выбранная группа: мягкая подсветка перед сбором */
-      if (this.sel && now - this.selT < 190) {
-        const k = 1 - (now - this.selT) / 190;
-        for (const i of this.sel) {
-          if (!this.filled[i]) continue;
-          const c = L.cells[i];
-          const px = this.cx + c.x * this.scale;
-          const py = this.cy + c.y * this.scale;
-          ctx.globalAlpha = 0.55 * k;
-          ctx.beginPath();
-          ctx.arc(px, py, R * (1.3 + 0.5 * (1 - k)), 0, Math.PI * 2);
-          ctx.fillStyle = '#ffffff';
-          ctx.fill();
-        }
-        ctx.globalAlpha = 1;
-      }
-
-      this.drawParticles(ctx, dt);
+      ox.stroke();
+      ox.restore();
+      /* слой сцены: сюда рисуем кристаллы, потом обрезаем по силуэту */
+      const sc = document.createElement('canvas');
+      sc.width = this.canvas.width;
+      sc.height = this.canvas.height;
+      const sx = sc.getContext('2d');
+      sx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this.sceneCv = sc;
+      this.sceneX = sx;
+      this.kick(1200);
     }
 
-    spawn(x, y, color, count, power) {
-      for (let i = 0; i < count; i++) {
-        const a = Math.random() * Math.PI * 2;
-        const v = (0.4 + Math.random() * 1.1) * (power || 1);
-        this.particles.push({
-          x, y,
-          vx: Math.cos(a) * v * 90,
-          vy: Math.sin(a) * v * 90 - 40,
-          life: 0,
-          ttl: 0.45 + Math.random() * 0.5,
-          size: this.beadPix * (0.12 + Math.random() * 0.2),
-          color
-        });
-      }
-    }
-
-    flyOut(i, color, slotIndex) {
-      const c = this.level.cells[i];
-      const rect = this.canvas.getBoundingClientRect();
-      const fromX = rect.left + (this.cx + c.x * this.scale) * rect.width / this.W;
-      const fromY = rect.top + (this.cy + c.y * this.scale) * rect.height / this.H;
-      const slot = this.game.sortView.slots[Math.min(slotIndex, M.TRAY_CAPACITY - 1)];
-      if (!slot) return;
-      const target = slot.getBoundingClientRect();
-      slot.dataset.flightCount = String((Number(slot.dataset.flightCount) || 0) + 1);
-      slot.classList.add('receiving');
-      const marble = document.createElement('i');
-      marble.className = 'flying-marble';
-      marble.style.setProperty('--sort-color', color);
-      marble.style.width = Math.max(8, this.beadPix * 1.8) + 'px';
-      marble.style.left = fromX + 'px';
-      marble.style.top = fromY + 'px';
-      document.body.appendChild(marble);
-      this.flyingMarbles.add(marble);
-      const remove = () => {
-        marble.remove();
-        this.flyingMarbles.delete(marble);
-        const flightsLeft = Math.max(0, (Number(slot.dataset.flightCount) || 1) - 1);
-        if (flightsLeft === 0) {
-          delete slot.dataset.flightCount;
-          slot.classList.remove('receiving');
-        } else {
-          slot.dataset.flightCount = String(flightsLeft);
-        }
-      };
-      const delay = Math.min(slotIndex * 7, 140);
-      if (typeof marble.animate === 'function') {
-        const animation = marble.animate([
-          { left: fromX + 'px', top: fromY + 'px', opacity: 1, transform: 'translate(-50%, -50%) scale(1)' },
-          { left: target.left + target.width / 2 + 'px', top: target.top + target.height / 2 + 'px', opacity: 0.82, transform: 'translate(-50%, -50%) scale(0.72)' }
-        ], { duration: 390, delay, easing: 'cubic-bezier(.2,.8,.25,1)' });
-        animation.onfinish = remove;
-        animation.oncancel = remove;
-      } else {
-        setTimeout(remove, 390 + delay);
-      }
-    }
-
-    drawParticles(ctx, dt) {
-      const ps = this.particles;
-      for (let i = ps.length - 1; i >= 0; i--) {
-        const p = ps[i];
-        p.life += dt;
-        if (p.life >= p.ttl) { ps.splice(i, 1); continue; }
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.vy += 320 * dt;
-        p.vx *= 0.99;
-        const k = 1 - p.life / p.ttl;
-        ctx.globalAlpha = k;
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * k, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-    }
+    cellPoint(i) { return { x: this.px[i], y: this.py[i] }; }
 
     pick(x, y) {
       if (!this.level) return -1;
       const L = this.level;
-      let best = -1, bestD = this.beadPix * this.beadPix * 1.9;
+      let best = -1, bestD = this.R * this.R * 3.2;
       for (let i = 0; i < L.total; i++) {
-        if (!this.filled[i]) continue;
-        const c = L.cells[i];
-        const dx = x - (this.cx + c.x * this.scale);
-        const dy = y - (this.cy + c.y * this.scale);
+        const dx = x - this.px[i], dy = y - this.py[i];
         const d = dx * dx + dy * dy;
         if (d < bestD) { bestD = d; best = i; }
       }
       return best;
     }
 
-    select(cells) {
-      this.sel = cells;
-      this.selT = performance.now();
-      for (const i of cells) this.animAt[i] = performance.now();
-    }
+    hint(cells, ms) { this.hintCells = new Set(cells); this.hintUntil = performance.now() + (ms || 2600); this.kick(ms || 2600); }
+    flash(cells, ms) { this.flashCells = new Set(cells); this.flashUntil = performance.now() + (ms || 450); this.kick(ms || 450); }
 
-    removeCluster(cells, state, trayStart) {
-      for (let offset = 0; offset < cells.length; offset++) {
-        const i = cells[offset];
-        if (!this.filled[i]) continue;
-        const color = this.level.colors[this.colors[i]];
-        this.flyOut(i, color, trayStart + offset);
-        this.spawn(this.cx + this.level.cells[i].x * this.scale,
-          this.cy + this.level.cells[i].y * this.scale, color, 3, 0.8);
+    draw(now) {
+      const L = this.level;
+      if (!L || !this.px) return;
+      this.lastDraw = now;
+      const R = this.R;
+      const out = this.ctx, ctx = this.sceneX;
+      const dpr = this.dpr;
+      out.setTransform(dpr, 0, 0, dpr, 0, 0);
+      out.clearRect(0, 0, this.W, this.H);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, this.W, this.H);
+
+      /* полупрозрачная подложка цвета областей */
+      ctx.globalAlpha = 0.4;
+      ctx.drawImage(this.regionCv, 0, 0, this.W, this.H);
+      ctx.globalAlpha = 1;
+
+      /* пустые места: подложка в цвет камней, полупрозрачная */
+      for (let i = 0; i < L.total; i++) {
+        if (this.vis[i]) continue;
+        const col = L.colors[L.cells[i].target];
+        hexPath(ctx, this.px[i], this.py[i], R * 0.94, 0);
+        ctx.fillStyle = rgba(col, 0.5);
+        ctx.fill();
+        ctx.strokeStyle = rgba('#ffffff', 0.55);
+        ctx.lineWidth = Math.max(1, R * 0.08);
+        ctx.stroke();
       }
-      this.sel = null;
-      this.state = state;
-      this.filled = state.sourcePresent;
-      this.sortedPresent = state.sortedPresent;
-      this.colors = state.colors;
-      this.filledCount = state.sourceRemaining;
-      this.pathPart = this.edgePath(this.level.edgesPart);
-      this.pathFacet = this.edgePath(this.level.edgesFacet);
-    }
 
-    hint(cells, ms) {
-      this.hintCells = cells;
-      this.hintUntil = performance.now() + (ms || 2600);
-    }
-
-    clearHint() {
-      this.hintCells = null;
-      this.hintUntil = 0;
-    }
-
-    celebrate() {
-      const colors = this.level.colors;
-      for (let k = 0; k < 90; k++) {
-        const i = Math.floor(Math.random() * this.level.total);
-        const c = this.level.cells[i];
-        this.spawn(this.cx + c.x * this.scale, this.cy + c.y * this.scale, colors[c.v], 1, 2.6);
+      /* какие части фигуры уже собраны — те становятся плоской мозаикой */
+      const zoneDone = new Uint8Array(L.partCount).fill(1);
+      for (let i = 0; i < L.total; i++) {
+        if (this.vis[i] !== L.cells[i].target + 1) zoneDone[L.cells[i].zone] = 0;
       }
+
+      /* переход «часть собрана» — запоминаем момент для вспышки */
+      let allDone = true;
+      for (let z = 0; z < L.partCount; z++) {
+        if (zoneDone[z] && !this.zoneDone[z]) {
+          this.zoneDone[z] = 1;
+          this.zoneAt[z] = now;
+          this.kick(900);
+          if (this.game) this.game.onPartDone(z);
+        } else if (!zoneDone[z] && this.zoneDone[z]) {
+          this.zoneDone[z] = 0;   /* отмена хода вернула кристаллы */
+        }
+        if (!this.zoneDone[z]) allDone = false;
+      }
+      if (allDone && !this.shineAt) this.shineAt = now;
+
+      /* собранные части: плоские соты */
+      for (let i = 0; i < L.total; i++) {
+        const v = this.vis[i];
+        if (!v) continue;
+        if (!this.zoneDone[L.cells[i].zone]) continue;
+        const col = L.colors[v - 1];
+        const t = clamp((now - Math.max(this.popAt[i], this.zoneAt[L.cells[i].zone])) / 320, 0, 1);
+        if (now < this.popAt[i]) continue;
+        const k = 0.86 + 0.14 * easeOutBack(t);
+        hexPath(ctx, this.px[i], this.py[i], R * 0.985 * k, 0);
+        ctx.fillStyle = col;
+        ctx.fill();
+        hexPath(ctx, this.px[i], this.py[i], R * 0.62 * k, 0);
+        ctx.fillStyle = 'rgba(255,255,255,' + (0.14 + 0.5 * (1 - t)) + ')';
+        ctx.fill();
+        hexPath(ctx, this.px[i], this.py[i], R * 0.985 * k, 0);
+        ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+        ctx.lineWidth = Math.max(0.8, R * 0.07);
+        ctx.stroke();
+      }
+
+      /* «живые» кристаллы */
+      for (let i = 0; i < L.total; i++) {
+        const v = this.vis[i];
+        if (!v) continue;
+        if (this.zoneDone[L.cells[i].zone]) continue;
+        const t = clamp((now - this.popAt[i]) / 300, 0, 1);
+        if (now < this.popAt[i]) continue;
+        /* под объёмным кристаллом — плоская подложка того же цвета:
+           между «живыми» кристаллами не остаётся дыр */
+        hexPath(ctx, this.px[i], this.py[i], R * 0.99, 0);
+        ctx.fillStyle = L.colors[v - 1];
+        ctx.fill();
+        const sp = gemSprite(L.colors[v - 1], R, dpr, i % 3);
+        const k = t < 1 ? 0.3 + 0.7 * easeOutBack(t) : 1;
+        const sz = sp.size * k;
+        ctx.drawImage(sp.cv, this.px[i] - sz / 2, this.py[i] - sz / 2, sz, sz);
+      }
+
+      /* перетаскивание: подсветка подходящих пустых мест и «призрак» группы */
+      const dg = this.drag;
+      if (dg && dg.moved && dg.cells && dg.cells.length) {
+        const color = this.st.balls[dg.i];
+        const pulse = 0.5 + 0.5 * Math.sin(now / 140);
+        for (let i = 0; i < L.total; i++) {
+          if (this.vis[i] || L.cells[i].target !== color) continue;
+          hexPath(ctx, this.px[i], this.py[i], R * 1.02, 0);
+          ctx.strokeStyle = 'rgba(255,255,255,' + (0.55 + 0.4 * pulse) + ')';
+          ctx.lineWidth = Math.max(1.5, R * 0.16);
+          ctx.stroke();
+        }
+        dg.cells.forEach((c) => {
+          hexPath(ctx, this.px[c], this.py[c], R * 1.05, 0);
+          ctx.fillStyle = 'rgba(255,255,255,0.32)';
+          ctx.fill();
+        });
+        const sp = gemSprite(L.colors[color], R, this.dpr, 1);
+        const gs = sp.size * 1.5;
+        ctx.globalAlpha = 0.95;
+        ctx.drawImage(sp.cv, dg.x - gs / 2, dg.y - gs / 2 - R * 1.6, gs, gs);
+        ctx.globalAlpha = 1;
+      }
+
+      /* блик по готовой картинке */
+      if (this.shineAt) {
+        const k = (now - this.shineAt) / 1100;
+        if (k >= 0 && k <= 1) {
+          const x = -this.W * 0.4 + k * this.W * 1.8;
+          const g = ctx.createLinearGradient(x - this.W * 0.18, 0, x + this.W * 0.18, this.H * 0.4);
+          g.addColorStop(0, 'rgba(255,255,255,0)');
+          g.addColorStop(0.5, 'rgba(255,255,255,0.7)');
+          g.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, this.W, this.H);
+        }
+      }
+
+      /* обрезаем всё по силуэту: за контур ничего не выходит */
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.drawImage(this.regionCv, 0, 0, this.W, this.H);
+      ctx.globalCompositeOperation = 'source-over';
+
+      out.drawImage(this.sceneCv, 0, 0, this.W, this.H);
+
+      /* подсказка и вспышка — уже поверх, их тоже держим внутри силуэта */
+      if (this.hintCells && now < this.hintUntil && this.hintOn) {
+        const pulse = 0.5 + 0.5 * Math.sin(now / 150);
+        this.hintCells.forEach((i) => {
+          hexPath(out, this.px[i], this.py[i], R * 1.04, 0);
+          out.fillStyle = 'rgba(255,255,255,' + (0.18 + 0.25 * pulse) + ')';
+          out.fill();
+          out.strokeStyle = 'rgba(255,255,255,0.95)';
+          out.lineWidth = Math.max(1.5, R * 0.14);
+          out.stroke();
+        });
+      }
+      if (this.flashCells && now < this.flashUntil) {
+        const k = (this.flashUntil - now) / 450;
+        this.flashCells.forEach((i) => {
+          hexPath(out, this.px[i], this.py[i], R * 1.02, 0);
+          out.strokeStyle = 'rgba(255,70,90,' + clamp(k, 0, 1) + ')';
+          out.lineWidth = Math.max(1.5, R * 0.16);
+          out.stroke();
+        });
+      }
+
+      /* тёмный контур картинки сверху */
+      out.drawImage(this.outlineCv, 0, 0, this.W, this.H);
     }
   }
 
-  /* ------------------------------ миниатюры ------------------------------ */
+  /* ----------------------------- миниатюры ------------------------------- */
 
+  /* Готовая картинка уровня: собранная мозаика из сот с тёмным контуром —
+     то, что видит игрок в конце уровня. */
   function drawThumb(canvas, level, opts) {
     opts = opts || {};
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -587,250 +683,523 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
-    for (const c of level.cells) {
-      if (c.x < minX) minX = c.x; if (c.x > maxX) maxX = c.x;
-      if (c.y < minY) minY = c.y; if (c.y > maxY) maxY = c.y;
-    }
-    const bw = Math.max(0.001, maxX - minX), bh = Math.max(0.001, maxY - minY);
     const u = level.beadUnit;
+    const fb = figureBox(level);
+    let minX = fb[0], maxX = fb[2], minY = fb[1], maxY = fb[3];
+    for (const c of level.cells) {
+      minX = Math.min(minX, c.x - (Math.sqrt(3) / 2) * u); maxX = Math.max(maxX, c.x + (Math.sqrt(3) / 2) * u);
+      minY = Math.min(minY, c.y - u); maxY = Math.max(maxY, c.y + u);
+    }
+    const bw = Math.max(0.001, maxX - minX);
+    const bh = Math.max(0.001, maxY - minY);
     const pad = opts.pad == null ? 7 : opts.pad;
-    const scale = Math.min((w - pad * 2) / (bw + 2 * u), (h - pad * 2) / (bh + 2 * u));
+    const scale = Math.min((w - pad * 2) / bw, (h - pad * 2) / bh);
     const cx = w / 2 - ((minX + maxX) / 2) * scale;
     const cy = h / 2 - ((minY + maxY) / 2) * scale;
     const R = u * scale;
+    const T = { cx: cx, cy: cy, scale: scale, mx: level.transform.mx, my: level.transform.my, k: level.transform.k, R: Math.max(R, 3) };
+    const layers = buildFigureLayers(level, T, w, h, dpr);
 
+    /* соты рисуем на отдельном слое и режем по силуэту — как на доске */
+    const sc = document.createElement('canvas');
+    sc.width = canvas.width; sc.height = canvas.height;
+    const sx = sc.getContext('2d');
+    sx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    sx.drawImage(layers.region, 0, 0, w, h);
     for (const c of level.cells) {
       const px = cx + c.x * scale, py = cy + c.y * scale;
-      drawMarble(ctx, px, py, R * 0.9, level.colors[c.v], c.tone, (c.gq + c.gr) % 3);
+      hexPath(sx, px, py, R * 0.985, 0);
+      sx.fillStyle = level.colors[c.target];
+      sx.fill();
+      if (R > 2.2) {
+        hexPath(sx, px, py, R * 0.985, 0);
+        sx.strokeStyle = 'rgba(255,255,255,0.5)';
+        sx.lineWidth = Math.max(0.6, R * 0.07);
+        sx.stroke();
+      }
+    }
+    sx.globalCompositeOperation = 'destination-in';
+    sx.drawImage(layers.region, 0, 0, w, h);
+    ctx.drawImage(sc, 0, 0, w, h);
+    ctx.drawImage(layers.outline, 0, 0, w, h);
+  }
+
+  /* -------------------------------- лоток -------------------------------- */
+
+  class Tray {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext('2d');
+      this.st = null;
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      this.disp = new Map();     /* id → {x,y}: где кристалл нарисован сейчас */
+      this.arrive = new Map();   /* id → время прилёта (до него не рисуем) */
+      this.landed = new Map();   /* id → когда приземлился (для пружинки) */
+      this.W = 300; this.H = 80; this.rt = 10;
+      const ro = new ResizeObserver(() => this.resize());
+      ro.observe(canvas.parentElement);
+    }
+
+    setState(st) {
+      this.st = st;
+      this.disp.clear();
+      this.arrive.clear();
+      this.landed.clear();
+      this.resize();
+      this.snap();
+    }
+
+    resize() {
+      const wrap = this.canvas.parentElement;
+      const r = wrap.getBoundingClientRect();
+      this.W = Math.max(1, Math.round(r.width));
+      this.H = Math.max(1, Math.round(r.height));
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      this.canvas.width = Math.round(this.W * this.dpr);
+      this.canvas.height = Math.round(this.H * this.dpr);
+      this.canvas.style.width = this.W + 'px';
+      this.canvas.style.height = this.H + 'px';
+      this.calc();
+    }
+
+    /* число рядов подбираем так, чтобы кристаллы были как можно крупнее */
+    calc() {
+      const cap = this.st ? this.st.cap : 40;
+      const padX = 10, padY = 8;
+      const iw = Math.max(10, this.W - padX * 2), ih = Math.max(10, this.H - padY * 2);
+      let best = null;
+      for (let rows = 1; rows <= 4; rows++) {
+        const perRow = Math.ceil(cap / rows);
+        const rt = Math.min(iw / ((perRow + 0.5) * Math.sqrt(3)), ih / (1.5 * rows + 0.5));
+        if (!best || rt > best.rt * 1.02) best = { rows: rows, perRow: perRow, rt: rt };
+      }
+      this.rows = best.rows; this.perRow = best.perRow; this.rt = best.rt;
+      this.padX = padX; this.padY = padY;
+      this.stepX = Math.sqrt(3) * this.rt;
+      this.stepY = 1.5 * this.rt;
+      const usedW = (this.perRow + 0.5) * this.stepX;
+      this.x0 = (this.W - usedW) / 2 + this.stepX / 2;
+      this.y0 = this.H - padY - this.rt;
+    }
+
+    slotPoint(k) {
+      const row = Math.floor(k / this.perRow), col = k % this.perRow;
+      return { x: this.x0 + col * this.stepX + (row & 1 ? this.stepX / 2 : 0), y: this.y0 - row * this.stepY };
+    }
+
+    /* мгновенно расставить всех по местам (после отмены, нового уровня) */
+    snap() {
+      this.arrive.clear();
+      const tray = this.st ? this.st.tray : [];
+      const keep = new Set();
+      tray.forEach((t, k) => { keep.add(t.id); this.disp.set(t.id, this.slotPoint(k)); });
+      this.disp.forEach((v, id) => { if (!keep.has(id)) this.disp.delete(id); });
+    }
+
+    displayPoint(id, fallbackIndex) {
+      const d = this.disp.get(id);
+      return d ? { x: d.x, y: d.y } : this.slotPoint(fallbackIndex || 0);
+    }
+
+    draw(now, dt, boardR) {
+      const ctx = this.ctx;
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      ctx.clearRect(0, 0, this.W, this.H);
+      if (!this.st) return;
+      const L = this.st.level;
+      const ease = 1 - Math.exp(-dt * 16);
+      const tray = this.st.tray;
+      for (let k = 0; k < tray.length; k++) {
+        const it = tray[k];
+        const target = this.slotPoint(k);
+        let d = this.disp.get(it.id);
+        if (!d) { d = { x: target.x, y: target.y }; this.disp.set(it.id, d); }
+        d.x += (target.x - d.x) * ease;
+        d.y += (target.y - d.y) * ease;
+        const at = this.arrive.get(it.id);
+        if (at && now < at) continue;
+        const sp = gemSprite(L.colors[it.c], this.rt, this.dpr, it.id % 3);
+        const ld = this.landed.get(it.id);
+        let sc = 1, lift = 0;
+        if (ld) {
+          const q = (now - ld) / 280;
+          if (q >= 0 && q < 1) { sc = 1 + 0.22 * Math.sin(q * Math.PI); lift = -Math.sin(q * Math.PI) * this.rt * 0.35; }
+          else if (q >= 1) this.landed.delete(it.id);
+        }
+        const sz = sp.size * sc;
+        ctx.drawImage(sp.cv, d.x - sz / 2, d.y - sz / 2 + lift, sz, sz);
+      }
     }
   }
 
-  /* ------------------------------ лоток --------------------------------- */
+  /* ----------------------- полёты кристаллов (поверх всего) ---------------- */
 
-  class SortView {
-    constructor(grid, count) {
-      this.grid = grid;
-      this.count = count;
-      this.sorter = null;
-      this.level = null;
-      this.slots = [];
+  class FX {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext('2d');
+      this.list = [];
+      this.epoch = 0;
+      this.W = 1; this.H = 1;
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      const ro = new ResizeObserver(() => this.resize());
+      ro.observe(canvas.parentElement);
     }
 
-    update() {
-      if (!this.sorter) return;
-      this.count.textContent = this.sorter.trayTotal + ' / ' + M.TRAY_CAPACITY;
-      this.slots.forEach((slot, index) => {
-        slot.replaceChildren();
-        const filled = index < this.sorter.tray.length;
-        slot.classList.toggle('filled', filled);
-        if (!filled) return;
-        const bead = document.createElement('i');
-        bead.className = 'tray-marble';
-        bead.style.setProperty('--sort-color', this.level.colors[this.sorter.tray[index]]);
-        slot.appendChild(bead);
-      });
-      this.grid.setAttribute('aria-label', 'Шариков в лотке: ' + this.sorter.trayTotal + ' из ' + M.TRAY_CAPACITY);
+    resize() {
+      const r = this.canvas.parentElement.getBoundingClientRect();
+      this.W = Math.max(1, Math.round(r.width));
+      this.H = Math.max(1, Math.round(r.height));
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      this.canvas.width = Math.round(this.W * this.dpr);
+      this.canvas.height = Math.round(this.H * this.dpr);
+      this.canvas.style.width = this.W + 'px';
+      this.canvas.style.height = this.H + 'px';
     }
 
-    setSorter(sorter, level) {
-      this.sorter = sorter;
-      this.level = level;
-      this.slots = [];
-      this.grid.replaceChildren();
-      for (let i = 0; i < M.TRAY_CAPACITY; i++) {
-        const slot = document.createElement('span');
-        slot.className = 'tray-slot';
-        slot.setAttribute('aria-hidden', 'true');
-        this.slots.push(slot);
-        this.grid.appendChild(slot);
+    clear() { this.list.length = 0; this.epoch++; }
+
+    /* координаты холста → координаты слоя полётов */
+    toFx(el, p) {
+      const a = el.getBoundingClientRect(), b = this.canvas.getBoundingClientRect();
+      return { x: a.left - b.left + p.x, y: a.top - b.top + p.y };
+    }
+
+    add(f) {
+      f.epoch = this.epoch;
+      this.list.push(f);
+    }
+
+    draw(now, spriteFor) {
+      const ctx = this.ctx;
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      ctx.clearRect(0, 0, this.W, this.H);
+      for (let k = this.list.length - 1; k >= 0; k--) {
+        const f = this.list[k];
+        const t = (now - f.t0) / f.dur;
+        if (t >= 0 && !f.started) { f.started = true; if (f.epoch === this.epoch && f.onStart) f.onStart(); }
+        if (t >= 1) {
+          this.list.splice(k, 1);
+          if (f.epoch === this.epoch && f.onLand) f.onLand();
+          continue;
+        }
+        const sp = spriteFor(f.color);
+        if (t < 0) {
+          if (f.holdStart) ctx.drawImage(sp.cv, f.x0 - (sp.size * f.s0) / 2, f.y0 - (sp.size * f.s0) / 2, sp.size * f.s0, sp.size * f.s0);
+          continue;
+        }
+        let x, y, e;
+        if (f.fall) {
+          /* падает как живой: x выравнивается плавно, y разгоняется (t²) */
+          e = t * t * (1.6 - 0.6 * t);
+          x = f.x0 + (f.x1 - f.x0) * easeInOut(Math.min(1, t * 1.15));
+          y = f.y0 + (f.y1 - f.y0) * e - Math.sin(Math.PI * Math.min(1, t * 2.2)) * f.arc * (t < 0.45 ? 1 : 0);
+        } else {
+          e = easeInOut(t);
+          x = f.x0 + (f.x1 - f.x0) * e;
+          y = f.y0 + (f.y1 - f.y0) * e - Math.sin(Math.PI * t) * f.arc;
+        }
+        const s = f.s0 + (f.s1 - f.s0) * Math.min(1, e);
+        const sz = sp.size * s;
+        ctx.drawImage(sp.cv, x - sz / 2, y - sz / 2, sz, sz);
       }
-      this.update();
     }
   }
 
   /* -------------------------------- игра --------------------------------- */
 
+  const capCache = new Map();
+
   const game = {
-    board: null,
-    sortView: null,
-    sorter: null,
-    level: null,
-    hintsUsed: 0,
-    busy: false,
-    finished: false,
-    returnTo: 'home',
+    board: null, tray: null, fx: null,
+    st: null, level: null, par: 0,
+    hintsUsed: 0, finished: false, returnTo: 'home',
+    running: false, lastT: 0, raf: 0,
 
     init() {
       this.board = new Board($('#board'));
       this.board.game = this;
-      this.sortView = new SortView($('#sorter-grid'), $('#sort-count'));
+      this.tray = new Tray($('#tray'));
+      this.fx = new FX($('#fx'));
+      this.loop = this.loop.bind(this);
+    },
+
+    startLoop() {
+      if (this.running) return;
+      this.running = true;
+      this.lastT = performance.now();
+      this.raf = requestAnimationFrame(this.loop);
+    },
+    stopLoop() { this.running = false; cancelAnimationFrame(this.raf); },
+
+    loop() {
+      if (!this.running) return;
+      const t = performance.now();
+      const dt = Math.min(0.05, Math.max(0, (t - this.lastT) / 1000));
+      this.lastT = t;
+      const busy = this.fx.list.length > 0;
+      if (busy) this.board.kick(300);
+      if (busy || this.board.needsDraw(t)) this.board.draw(t);
+      this.tray.draw(t, dt);
+      this.fx.draw(t, (color) => gemSprite(color, this.board.R || 12, this.fx.dpr, 1));
+      this.raf = requestAnimationFrame(this.loop);
     },
 
     start(n, from) {
       n = clamp(n, 1, LEVELS);
       this.returnTo = from || 'home';
-      this.level = E.getLevel(n);
+      const L = E.getLevel(n);
+      const balls = E.startBalls(L);
+      let info = capCache.get(n);
+      if (!info) { info = M.findCap(L, balls); capCache.set(n, info); }
+
+      this.level = L;
+      this.par = info.par;
+      this.st = M.createState(L, balls, info.cap);
       this.hintsUsed = 0;
-      this.busy = false;
       this.finished = false;
-      this.sorter = new M.MarbleSortState(this.level);
+      this.fx.clear();
       this.board.hintOn = !!S.hints;
-      this.board.setLevel(this.level, this.sorter);
-      this.sortView.setSorter(this.sorter, this.level);
+      this.board.setLevel(L, this.st);
+      this.board.intro(performance.now());
+      this.tray.setState(this.st);
       this.updateHUD();
       $('#level-label').textContent = 'Уровень ' + n;
-      $('#combo').classList.remove('show');
       show('game');
       Sound.resume();
       requestAnimationFrame(() => {
         this.board.layout();
+        this.tray.resize();
+        this.tray.snap();
+        this.fx.resize();
+        this.board.intro(performance.now());
+        this.board.start();
       });
-    },
-
-    boardTap(i) {
-      if (!this.level || this.busy || this.finished) return;
-      const L = this.level;
-      const cell = L.cells[i];
-      if (!cell || !this.board.filled[i]) return;
-      const cluster = M.findCluster(L, this.board.filled, i, undefined, this.sorter.colors);
-      if (!cluster.length) return;
-      if (!this.sorter.canCollect(cluster)) {
-        toast(this.hasAvailableMove()
-          ? 'Эта группа не помещается. Выберите другую.'
-          : 'Лоток полон. Перемешайте шарики или начните заново.');
-        return;
+      if (n === 1 && !Object.keys(S.stars).length) {
+        setTimeout(() => toast('Тап по кристаллам не на своём месте — они упадут в лоток. Тап по пустому месту — подходящие встанут туда. Можно перетащить группу сразу на пустую подложку нужного цвета', 6500), 1500);
       }
-      const trayStart = this.sorter.trayTotal;
-      this.busy = true;
-      this.board.select(cluster);
-      Sound.plink(Math.min(6, cluster.length));
-      vibe(6);
-      setTimeout(() => {
-        if (!this.level) return;
-        this.board.removeCluster(cluster, this.sorter, trayStart);
-        if (!this.sorter.collect(cluster)) {
-          toast('Не удалось загрузить группу в лоток');
-          this.busy = false;
-          return;
-        }
-        this.board.filledCount = this.sorter.sourceRemaining;
-        this.sortView.update();
-        this.busy = false;
-        this.updateHUD();
-        if (this.sorter.isComplete()) {
-          setTimeout(() => this.finish(), 420);
-        } else if (!this.hasAvailableMove()) {
-          toast('Нет подходящей группы. Перемешайте шарики или начните заново.');
-        }
-      }, 150);
-    },
-
-    hasAvailableMove() {
-      if (!this.level || !this.sorter) return false;
-      const seen = new Uint8Array(this.level.total);
-      for (let i = 0; i < this.level.total; i++) {
-        if (!this.sorter.sourcePresent[i] || seen[i]) continue;
-        const group = M.findCluster(this.level, this.sorter.sourcePresent, i, undefined, this.sorter.colors);
-        for (const index of group) seen[index] = 1;
-        if (this.sorter.canCollect(group)) return true;
-      }
-      return false;
     },
 
     updateHUD() {
-      const total = this.level ? this.level.total : 1;
-      const done = this.sorter ? this.sorter.sortedTotal : 0;
-      $('#level-count').textContent = done + ' / ' + total;
-      $('#bar-fill').style.width = (done / total) * 100 + '%';
+      const L = this.level, st = this.st;
+      if (!L || !st) return;
+      const ok = M.correctCount(L, st.balls);
+      $('#level-count').textContent = ok + ' / ' + L.total;
+      $('#bar-fill').style.width = (ok / L.total) * 100 + '%';
+      $('#tray-count').textContent = st.tray.length + ' / ' + st.cap;
+      $('#tray-box').classList.toggle('full', st.tray.length >= st.cap - 2);
     },
 
-    finish() {
-      if (!this.level || this.busy || this.finished) return;
-      if (!this.sorter.isComplete()) {
-        toast('Сначала отсортируйте шарики по цветам');
+    boardTap(i) {
+      if (!this.st || this.finished) return;
+      this.board.kick(1500);
+      const L = this.level, st = this.st;
+      const cur = st.balls[i];
+      if (cur === M.EMPTY) { this.tapEmpty(i); return; }
+      if (cur === L.cells[i].target) {
+        Sound.note(320, 0.05, 'sine', 0.07);
         return;
       }
+      this.tapCrystal(i);
+    },
+
+    /* снять группу и отправить в лоток */
+    tapCrystal(i) {
+      const st = this.st, L = this.level, board = this.board, tray = this.tray, fx = this.fx;
+      const res = M.grab(st, i);
+      if (!res.ok) {
+        if (res.reason === 'full') {
+          toast('Лоток полон — поставьте кристаллы на места или отмените ход');
+          Sound.wrong(); vibe(14);
+          board.flash(res.cluster, 600);
+        }
+        return;
+      }
+      const now = performance.now();
+      const color = L.colors[res.color];
+      res.cluster.forEach((cell, j) => {
+        const item = res.items[j];
+        const idx = st.tray.findIndex((t) => t.id === item.id);
+        const a = fx.toFx(board.canvas, board.cellPoint(cell));
+        const b = fx.toFx(tray.canvas, tray.slotPoint(idx));
+        const delay = Math.min(j * 16, 300), dur = 520;
+        tray.disp.set(item.id, tray.slotPoint(idx));
+        tray.arrive.set(item.id, now + delay + dur);
+        tray.landed.set(item.id, now + delay + dur);
+        fx.add({
+          x0: a.x, y0: a.y, x1: b.x, y1: b.y,
+          s0: 1, s1: tray.rt / (board.R || tray.rt),
+          t0: now + delay, dur: dur, arc: board.R * 1.4, fall: true,
+          color: color,
+          onStart: () => { board.vis[cell] = 0; }
+        });
+      });
+      Sound.plink(clamp(Math.floor(res.cluster.length / 3), 0, 8));
+      vibe(10);
+      if (res.partial) toast('Лоток заполнен — взято ' + res.cluster.length + ', осталось ' + res.left);
+      this.updateHUD();
+    },
+
+    /* можно ли тащить: только кристалл не на своём месте */
+    canDrag(i) {
+      if (!this.st || this.finished) return false;
+      const v = this.st.balls[i];
+      return v !== M.EMPTY && v !== this.level.cells[i].target;
+    },
+
+    dragGroup(i) {
+      return M.findCluster(this.level, this.st.balls, i);
+    },
+
+    /* перетащили группу на пустое место: прямой перенос из части в часть */
+    boardDrop(from, to) {
+      if (!this.st || this.finished) return;
+      if (to < 0) return;
+      const st = this.st, L = this.level, board = this.board, fx = this.fx;
+      const color = st.balls[from];
+      if (st.balls[to] !== M.EMPTY || L.cells[to].target !== color) {
+        toast('Сюда нельзя: нужна пустая подложка цвета этих кристаллов');
+        Sound.wrong(); vibe(14);
+        board.flash([to], 450);
+        return;
+      }
+      const res = M.moveDirect(st, from, to);
+      if (!res.ok) return;
+      const now = performance.now();
+      const col = L.colors[res.color];
+      res.pairs.forEach((p, j) => {
+        const a = fx.toFx(board.canvas, board.cellPoint(p.from));
+        const b = fx.toFx(board.canvas, board.cellPoint(p.to));
+        const delay = Math.min(j * 14, 280), dur = 480;
+        fx.add({
+          x0: a.x, y0: a.y, x1: b.x, y1: b.y,
+          s0: 1, s1: 1, t0: now + delay, dur: dur, arc: board.R * 2.2,
+          color: col,
+          onStart: () => { board.vis[p.from] = 0; },
+          onLand: () => { board.vis[p.to] = p.color + 1; Sound.plink(clamp(Math.floor(j / 2), 0, 9)); }
+        });
+      });
+      vibe(12);
+      this.updateHUD();
+      if (res.win) this.scheduleWin(480 + Math.min(res.pairs.length * 14, 280));
+    },
+
+    onPartDone() {
+      Sound.complete();
+      vibe(16);
+    },
+
+    scheduleWin(ms) {
       this.finished = true;
-      this.complete();
+      /* пауза: игрок видит собранную картинку целиком, потом — окно победы */
+      setTimeout(() => this.complete(), ms + 1300);
+    },
+
+    /* тап по пустому месту: подходящие кристаллы из лотка занимают область */
+    tapEmpty(i) {
+      const st = this.st, L = this.level, board = this.board, tray = this.tray, fx = this.fx;
+      const res = M.fillAt(st, i);
+      if (!res.ok) {
+        if (res.reason === 'none') {
+          toast('В лотке нет кристаллов этого цвета');
+          Sound.wrong(); vibe(14);
+          const near = [i].concat(L.neighbors[i].filter((j) => st.balls[j] === M.EMPTY));
+          board.flash(near, 450);
+        }
+        return;
+      }
+      const now = performance.now();
+      const color = L.colors[res.color];
+      res.pairs.forEach((p, j) => {
+        const a = fx.toFx(tray.canvas, tray.displayPoint(p.id, 0));
+        const b = fx.toFx(board.canvas, board.cellPoint(p.cell));
+        const delay = Math.min(j * 16, 300), dur = 460;
+        fx.add({
+          x0: a.x, y0: a.y, x1: b.x, y1: b.y,
+          s0: tray.rt / (board.R || tray.rt), s1: 1,
+          t0: now + delay, dur: dur, arc: board.R * 1.6,
+          color: color, holdStart: true,
+          onLand: () => {
+            board.vis[p.cell] = p.color + 1;
+            Sound.plink(clamp(Math.floor(j / 2), 0, 9));
+          }
+        });
+      });
+      vibe(12);
+      this.updateHUD();
+      if (res.win) this.scheduleWin(520 + Math.min(res.pairs.length * 16, 300));
     },
 
     hint() {
-      if (!this.level || this.busy || this.finished) return;
-      let best = null;
-      let bestTraySize = Infinity;
-      const seen = new Uint8Array(this.level.total);
-      for (let i = 0; i < this.level.total; i++) {
-        if (!this.board.filled[i] || seen[i]) continue;
-        const cl = M.findCluster(this.level, this.board.filled, i, undefined, this.sorter.colors);
-        for (const j of cl) seen[j] = 1;
-        if (!this.sorter.canCollect(cl)) continue;
-        const traySize = this.sorter.projectedTraySize(cl);
-        if (!best || traySize < bestTraySize || (traySize === bestTraySize && cl.length > best.length)) {
-          best = cl;
-          bestTraySize = traySize;
-        }
-      }
-      if (!best) return;
+      if (!this.st || this.finished) return;
+      if (!S.hints) { toast('Подсказки выключены в настройках'); return; }
+      const mv = M.hint(this.st);
       this.hintsUsed++;
-      this.board.hint(best, 2600);
+      if (!mv) { toast('Ходов нет — отмените последний ход'); return; }
+      if (mv.type === 'move') {
+        const L = this.level, st = this.st;
+        this.board.hint(M.findCluster(L, st.balls, mv.from).concat([mv.to]), 2800);
+        toast('Перетащите подсвеченную группу на пустое место — без лотка');
+        return;
+      }
+      if (mv.type === 'place') {
+        const L = this.level, st = this.st;
+        const comp = [mv.cell];
+        for (let h = 0; h < comp.length && comp.length < 30; h++) {
+          for (const j of L.neighbors[comp[h]]) {
+            if (st.balls[j] === M.EMPTY && L.cells[j].target === L.cells[mv.cell].target && comp.indexOf(j) < 0) comp.push(j);
+          }
+        }
+        this.board.hint(comp, 2600);
+        toast('Тапните это пустое место — кристаллы из лотка встанут сюда');
+      } else {
+        this.board.hint(mv.cells, 2600);
+        toast('Тапните подсвеченную группу — она уйдёт в лоток');
+      }
+    },
+
+    undo() {
+      if (!this.st || this.finished) return;
+      this.board.kick(1500);
+      if (!M.undo(this.st)) { toast('Нечего отменять'); return; }
+      this.fx.clear();
+      this.board.syncAll();
+      this.board.popAt.fill(0);
+      this.tray.snap();
+      this.updateHUD();
       Sound.tap();
-      toast('Переместите группу в лоток');
     },
 
     restart() {
       if (!this.level) return;
-      this.busy = false;
-      this.finished = false;
-      this.sorter = new M.MarbleSortState(this.level);
-      this.board.setLevel(this.level, this.sorter);
-      this.sortView.setSorter(this.sorter, this.level);
-      this.hintsUsed = 0;
-      this.updateHUD();
-      toast('Уровень заново');
+      this.start(this.level.n, this.returnTo);
     },
 
-    shuffle() {
-      if (!this.level || this.busy || this.finished) return;
-      if (!this.sorter.shuffleRemaining()) return;
-      this.board.clearHint();
-      Sound.tap();
-      toast('Шарики перемешаны');
-    },
-
-    preview() {
-      const canvas = $('#preview-canvas');
-      drawThumb(canvas, this.level, { pad: 12 });
-      $('#preview-title').textContent = 'Уровень ' + this.level.n;
-      $('#preview-sub').textContent = this.level.figureTitle + ' · ' + this.level.paletteName + ' · ' + this.level.total + ' бусин';
-      openModal('modal-preview');
+    starsFor() {
+      const moves = this.st.moves;
+      if (this.hintsUsed === 0 && moves <= this.par * 1.25 + 6) return 3;
+      if (moves <= this.par * 1.8 + 10) return 2;
+      return 1;
     },
 
     complete() {
-      if (!this.level) return;
-      const n = this.level.n;
+      const L = this.level;
+      if (!L) return;
+      const n = L.n;
       const stars = this.starsFor();
       const old = S.stars[n] || 0;
       S.stars[n] = Math.max(old, stars);
       if (n >= S.current) S.current = clamp(n + 1, 1, LEVELS);
       Store.save();
-      this.board.celebrate();
       Sound.complete();
       vibe(18);
-      drawThumb($('#win-art'), this.level, { pad: 6 });
+      drawThumb($('#win-art'), L, { pad: 6 });
       $('#win-title').textContent = 'Уровень собран!';
-      $('#win-sub').textContent = 'Уровень ' + n + ' · ' + this.level.figureTitle + ' · картинка собрана';
+      $('#win-sub').textContent = 'Уровень ' + n + ' · ' + L.figureTitle + ' · ходов: ' + this.st.moves;
       const starEls = $$('#win-stars i');
-      starEls.forEach((el) => el.classList.remove('on'));
+      starEls.forEach((el, k) => el.classList.toggle('on', k < stars));
       openModal('modal-win');
-      starEls.forEach((el, k) => { if (k < stars) el.classList.add('on'); });
       refreshHome();
-    },
-
-    starsFor() {
-      if (this.hintsUsed === 0) return 3;
-      if (this.hintsUsed <= 2) return 2;
-      return 1;
     },
 
     next() {
@@ -840,6 +1209,7 @@
       this.start(n, this.returnTo);
     }
   };
+
 
   /* ------------------------------- экраны -------------------------------- */
 
@@ -1014,7 +1384,7 @@
       b.addEventListener('click', () => {
         const t = b.dataset.tool;
         if (t === 'hint') game.hint();
-        if (t === 'shuffle') game.shuffle();
+        if (t === 'undo') game.undo();
         if (t === 'restart') game.restart();
       });
     });
@@ -1101,28 +1471,83 @@
       if (h.get('screen') === 'stages') show('stages');
       const lv = parseInt(h.get('level') || '', 10);
       if (lv) game.start(lv, 'home');
+      if (h.get('diag') === '1') {
+        setTimeout(() => {
+          const b = game.board;
+          let vis = 0; for (let i = 0; i < b.vis.length; i++) if (b.vis[i]) vis++;
+          let minP = 1e12, maxP = 0; for (let i = 0; i < b.popAt.length; i++) { minP = Math.min(minP, b.popAt[i]); maxP = Math.max(maxP, b.popAt[i]); }
+          document.title = 'DIAG running=' + game.running + ' vis=' + vis + '/' + b.vis.length + ' now=' + Math.round(performance.now()) +
+            ' popMin=' + Math.round(minP) + ' popMax=' + Math.round(maxP) + ' R=' + (b.R || 0).toFixed(1) + ' W=' + b.W + ' H=' + b.H;
+        }, 2500);
+      }
+      if (parseInt(h.get('play') || '0', 10) > 0) {
+        /* сыграть N ходов лучшим ходом и остановиться — для скриншотов */
+        let left = parseInt(h.get('play'), 10);
+        const stepN = () => {
+          if (left-- <= 0 || game.finished) return;
+          const mv = M.bestMove(game.st);
+          if (!mv) return;
+          if (mv.type === 'move') game.boardDrop(mv.from, mv.to); else game.boardTap(mv.type === 'place' ? mv.cell : mv.cells[0]);
+          setTimeout(stepN, 700);
+        };
+        setTimeout(stepN, 1300);
+      }
+      if (h.get('ptest') === '1') {
+        /* проверка настоящих pointer-событий: тап по кристаллу, тап по пустому
+           месту и перетаскивание группы на подложку — как делает палец */
+        const out = [];
+        const cv = game.board.canvas;
+        const ev = (type, x, y) => {
+          const r = cv.getBoundingClientRect();
+          cv.dispatchEvent(new PointerEvent(type, { clientX: r.left + x, clientY: r.top + y, pointerId: 7, bubbles: true, isPrimary: true }));
+        };
+        const tapAt = (i) => { const b = game.board; ev('pointerdown', b.px[i], b.py[i]); ev('pointerup', b.px[i], b.py[i]); };
+        const dragFromTo = (a, c) => {
+          const b = game.board;
+          ev('pointerdown', b.px[a], b.py[a]);
+          ev('pointermove', b.px[a] + 20, b.py[a] + 20);
+          ev('pointermove', b.px[c], b.py[c]);
+          ev('pointerup', b.px[c], b.py[c]);
+        };
+        setTimeout(() => {
+          const st = game.st, L = game.level;
+          let tapped = 0, placed = 0, dragged = 0, guard = 0;
+          while (guard++ < 400 && !game.finished) {
+            const mv = M.bestMove(st);
+            if (!mv) break;
+            const before = M.correctCount(L, st.balls);
+            if (mv.type === 'move') {
+              const color = st.balls[mv.from];
+              dragFromTo(mv.from, mv.to);
+              if (st.balls[mv.to] === color) dragged++;
+            } else if (mv.type === 'place') {
+              const t0 = st.tray.length; tapAt(mv.cell); if (st.tray.length < t0) placed++;
+            } else {
+              const t0 = st.tray.length; tapAt(mv.cells[0]); if (st.tray.length > t0) tapped++;
+            }
+            /* кристаллы «в полёте» — отдать анимации долететь */
+            game.fx.list.forEach((f) => { f.t0 = -1e9; });
+            game.fx.draw(performance.now() + 1e6, () => ({ cv: document.createElement('canvas'), size: 1 }));
+            if (guard > 60 && dragged > 0 && placed > 0 && tapped > 0) break;
+          }
+          document.title = 'PTEST tapped=' + tapped + ' placed=' + placed + ' dragged=' + dragged + ' tray=' + st.tray.length;
+        }, 900);
+      }
       if (h.get('auto') === '1') {
-        /* автоигра: проходит уровень через тот же обработчик, что и тап */
+        /* автоигра: проходит уровень теми же обработчиками, что и палец */
         let guard = 0;
         const step = () => {
-          if (guard++ > 6000) { document.title = 'AUTO timeout left=' + game.board.filledCount; return; }
-          if (game.finished) { document.title = 'AUTO win moves=' + guard + ' sorted=' + game.sorter.sortedTotal + '/' + game.sorter.total + ' stars=' + game.starsFor() + ' hints=' + game.hintsUsed; return; }
-          if (game.busy) { setTimeout(step, 8); return; }
-          const b = game.board, L = game.level;
-          let i = -1;
-          for (let k = 0; k < b.filled.length; k++) {
-            if (!b.filled[k]) continue;
-            const cl = M.findCluster(L, b.filled, k, undefined, game.sorter.colors);
-            if (cl.length && game.sorter.canCollect(cl)) { i = k; break; }
-          }
-          if (i < 0) {
-            document.title = 'AUTO stuck: unsorted=' + (game.sorter.total - game.sorter.sortedTotal);
+          if (guard++ > 4000) { document.title = 'AUTO timeout left=' + (game.level.total - M.correctCount(game.level, game.st.balls)); return; }
+          if (game.finished) {
+            document.title = 'AUTO win moves=' + game.st.moves + ' par=' + game.par + ' stars=' + game.starsFor() + ' cap=' + game.st.cap;
             return;
           }
-          game.boardTap(i);
-          setTimeout(step, 8);
+          const mv = M.bestMove(game.st);
+          if (!mv) { document.title = 'AUTO stuck tray=' + game.st.tray.length + '/' + game.st.cap; return; }
+          if (mv.type === 'move') game.boardDrop(mv.from, mv.to); else game.boardTap(mv.type === 'place' ? mv.cell : mv.cells[0]);
+          setTimeout(step, 6);
         };
-        setTimeout(step, 300);
+        setTimeout(step, 400);
       }
     } catch (e) { /* ок */ }
   })();

@@ -1,182 +1,348 @@
 /* ==========================================================================
-   ШАРИКИ — чистые правила игры (без DOM)
+   КРИСТАЛЛЫ — правила игры (чистая логика, без DOM)
+
+   • Клетка «правильная», если цвет кристалла совпал с цветом её области.
+     Такие кристаллы заперты: они уже часть картинки.
+   • Тап по неправильному кристаллу снимает связную группу того же цвета
+     (до CLUSTER_MAX штук) и отправляет её в лоток. Клетки становятся пустыми,
+     на них видна полупрозрачная подложка цвета области.
+   • Тап по ПУСТОМУ месту: кристаллы этого цвета из лотка встают на пустую
+     область вокруг тапнутой клетки — но только если цвет места совпадает
+     с цветом кристаллов. Нет подходящих в лотке — ход не засчитывается.
+     Сами по себе кристаллы из лотка никуда не встают.
+   • Лоток вмещает cap кристаллов. Не влезает группа — тап блокируется.
+   • Уровень пройден, когда каждый кристалл лежит на своём цвете.
    ========================================================================== */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.SamotsvetyModel = factory();
+  else root.KristallyModel = factory();
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const CLUSTER_MAX = 24;
-  const TRAY_CAPACITY = 50;
+  const EMPTY = 255;
+  const CLUSTER_MAX = 18;
 
-  function makeMarbleColors(level) {
-    const colors = [];
-    for (let color = 0; color < level.counts.length; color++) {
-      for (let count = 0; count < level.counts[color]; count++) colors.push(color);
-    }
+  /* ---------------------------- группы ---------------------------------- */
 
-    let seed = (((level.n || 1) * 2654435761) ^ (level.total * 2246822519)) >>> 0;
-    const random = () => {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      return seed / 0x100000000;
-    };
-    for (let i = colors.length - 1; i > 0; i--) {
-      const j = Math.floor(random() * (i + 1));
-      [colors[i], colors[j]] = [colors[j], colors[i]];
-    }
-    return Uint8Array.from(colors);
-  }
+  /* Связная группа неправильных кристаллов того же цвета, что и start. */
+  function findCluster(level, balls, start, max) {
+    const cap = max || level.clusterMax || CLUSTER_MAX;
+    if (start < 0 || start >= level.total) return [];
+    const color = balls[start];
+    if (color === EMPTY || color === level.cells[start].target) return [];
 
-  function findCluster(level, present, start, maxSize, colors) {
-    if (!level || start < 0 || start >= level.total || !present[start]) return [];
-    const cap = maxSize || CLUSTER_MAX;
-    const colorAt = colors || level.cells.map((cell) => cell.v);
-    const color = colorAt[start];
     const seen = new Uint8Array(level.total);
-    const out = [start];
+    const out = [];
     const queue = [start];
     seen[start] = 1;
-    let head = 0;
-    while (head < queue.length && out.length < cap) {
-      const i = queue[head++];
+    for (let h = 0; h < queue.length && out.length < cap; h++) {
+      const i = queue[h];
+      out.push(i);
       const nb = level.neighbors[i];
       for (let k = 0; k < nb.length; k++) {
         const j = nb[k];
-        if (seen[j] || !present[j] || colorAt[j] !== color) continue;
+        if (seen[j] || balls[j] !== color || balls[j] === level.cells[j].target) continue;
         seen[j] = 1;
-        out.push(j);
         queue.push(j);
-        if (out.length >= cap) break;
       }
     }
     return out;
   }
 
-  class MarbleSortState {
-    constructor(level) {
-      this.level = level;
-      this.targets = level.counts.slice();
-      this.sorted = this.targets.map(() => 0);
-      this.total = this.targets.reduce((sum, count) => sum + count, 0);
-      this.sortedTotal = 0;
-      this.colors = makeMarbleColors(level);
-      this.sourcePresent = new Uint8Array(level.total).fill(1);
-      this.sortedPresent = new Uint8Array(level.total);
-      this.sourceRemaining = level.total;
-      this.tray = [];
-      this.trayTotal = 0;
+  function allClusters(level, balls, max) {
+    const done = new Uint8Array(level.total);
+    const res = [];
+    for (let i = 0; i < level.total; i++) {
+      if (done[i]) continue;
+      const color = balls[i];
+      if (color === EMPTY || color === level.cells[i].target) continue;
+      const cl = findCluster(level, balls, i, max);
+      for (const c of cl) done[c] = 1;
+      if (cl.length) res.push(cl);
+    }
+    return res;
+  }
+
+  function solved(level, balls) {
+    for (let i = 0; i < level.total; i++) if (balls[i] !== level.cells[i].target) return false;
+    return true;
+  }
+
+  function correctCount(level, balls) {
+    let n = 0;
+    for (let i = 0; i < level.total; i++) if (balls[i] === level.cells[i].target) n++;
+    return n;
+  }
+
+  /* ---------------------------- состояние -------------------------------- */
+
+  function createState(level, balls, cap) {
+    return {
+      level: level,
+      balls: Uint8Array.from(balls),
+      cap: cap || level.baseCap,
+      tray: [],            /* [{c: цвет, id}] — сгруппированы по цвету */
+      nextId: 1,
+      undo: [],
+      moves: 0,
+      hints: 0
+    };
+  }
+
+  function snapshot(st) {
+    return { balls: st.balls.slice(), tray: st.tray.slice(), nextId: st.nextId, moves: st.moves };
+  }
+
+  function restore(st, snap) {
+    st.balls = snap.balls.slice();
+    st.tray = snap.tray.slice();
+    st.nextId = snap.nextId;
+    st.moves = snap.moves;
+  }
+
+  function pushUndo(st) {
+    st.undo.push(snapshot(st));
+    if (st.undo.length > 60) st.undo.shift();
+  }
+
+  function undo(st) {
+    if (!st.undo.length) return false;
+    restore(st, st.undo.pop());
+    return true;
+  }
+
+  /* В лотке одинаковые цвета стоят рядом. */
+  function trayInsert(st, color) {
+    const item = { c: color, id: st.nextId++ };
+    let at = -1;
+    for (let i = st.tray.length - 1; i >= 0; i--) if (st.tray[i].c === color) { at = i; break; }
+    if (at < 0) st.tray.push(item); else st.tray.splice(at + 1, 0, item);
+    return item;
+  }
+
+  function trayCounts(st) {
+    const c = new Array(st.level.colorCount).fill(0);
+    for (const t of st.tray) c[t.c]++;
+    return c;
+  }
+
+  /* ------------------------------ ходы ----------------------------------- */
+
+  /* Снять группу в лоток. */
+  function grab(st, i) {
+    const L = st.level;
+    const res = { ok: false, reason: '', cluster: [], color: -1, items: [] };
+    if (i < 0 || i >= L.total) return res;
+    const color = st.balls[i];
+    if (color === EMPTY) { res.reason = 'empty'; return res; }
+    if (color === L.cells[i].target) { res.reason = 'locked'; return res; }
+
+    let cluster = findCluster(L, st.balls, i);
+    res.cluster = cluster;
+    res.color = color;
+    if (!cluster.length) { res.reason = 'none'; return res; }
+
+    /* в лоток уходит столько кристаллов, сколько там осталось места */
+    const room = st.cap - st.tray.length;
+    if (room <= 0) { res.reason = 'full'; return res; }
+    if (cluster.length > room) {
+      cluster = cluster.slice(0, room);
+      res.partial = true;
+      res.left = res.cluster.length - room;
+    }
+    res.cluster = cluster;
+
+    pushUndo(st);
+    for (const c of cluster) {
+      st.balls[c] = EMPTY;
+      res.items.push(trayInsert(st, color));
+    }
+    st.moves++;
+    res.ok = true;
+    return res;
+  }
+
+  /* Тап по пустому месту: подходящие кристаллы из лотка занимают пустую область. */
+  function fillAt(st, i) {
+    const L = st.level;
+    const res = { ok: false, reason: '', pairs: [], color: -1, win: false };
+    if (i < 0 || i >= L.total) return res;
+    if (st.balls[i] !== EMPTY) { res.reason = 'occupied'; return res; }
+
+    const color = L.cells[i].target;
+    res.color = color;
+    const have = st.tray.filter((t) => t.c === color);
+    if (!have.length) { res.reason = 'none'; return res; }
+
+    const seen = new Uint8Array(L.total);
+    const order = [];
+    const queue = [i];
+    seen[i] = 1;
+    for (let h = 0; h < queue.length && order.length < have.length; h++) {
+      const c = queue[h];
+      order.push(c);
+      const nb = L.neighbors[c];
+      for (let k = 0; k < nb.length; k++) {
+        const j = nb[k];
+        if (seen[j] || st.balls[j] !== EMPTY || L.cells[j].target !== color) continue;
+        seen[j] = 1;
+        queue.push(j);
+      }
     }
 
-    canCollect(cells) {
-      if (!Array.isArray(cells) || cells.length === 0 || cells.length > CLUSTER_MAX) return false;
-      const firstIndex = cells[0];
-      if (!Number.isInteger(firstIndex) || firstIndex < 0 || firstIndex >= this.level.total ||
-          !this.sourcePresent[firstIndex]) return false;
-      const color = this.colors[firstIndex];
-      const unique = new Set();
-      for (const index of cells) {
-        if (!Number.isInteger(index) || index < 0 || index >= this.level.total ||
-            !this.sourcePresent[index] || this.colors[index] !== color || unique.has(index)) return false;
-        unique.add(index);
-      }
-      const connected = new Set([firstIndex]);
-      const pending = [firstIndex];
-      for (let head = 0; head < pending.length; head++) {
-        for (const neighbor of this.level.neighbors[pending[head]]) {
-          if (unique.has(neighbor) && !connected.has(neighbor)) {
-            connected.add(neighbor);
-            pending.push(neighbor);
-          }
-        }
-      }
-      return connected.size === unique.size && this.projectedTraySize(cells) <= TRAY_CAPACITY;
+    pushUndo(st);
+    const used = new Set();
+    for (let k = 0; k < order.length; k++) {
+      const item = have[k];
+      used.add(item.id);
+      st.balls[order[k]] = color;
+      res.pairs.push({ id: item.id, cell: order[k], color: color });
     }
+    st.tray = st.tray.filter((t) => !used.has(t.id));
+    st.moves++;
+    res.ok = true;
+    res.win = solved(L, st.balls);
+    return res;
+  }
 
-    projectedTraySize(cells) {
-      const openSlots = new Uint32Array(this.targets.length);
-      for (let i = 0; i < this.level.total; i++) {
-        if (!this.sourcePresent[i] && !this.sortedPresent[i]) {
-          openSlots[this.level.cells[i].v]++;
-        }
+  /* Перенос напрямую: группу неправильных кристаллов из одной части фигуры
+     в пустое место ДРУГОЙ части, если цвет подложки совпадает. Лоток не нужен. */
+  function moveDirect(st, from, to) {
+    const L = st.level;
+    const res = { ok: false, reason: '', pairs: [], color: -1, win: false };
+    if (from < 0 || from >= L.total || to < 0 || to >= L.total) return res;
+    const color = st.balls[from];
+    if (color === EMPTY || color === L.cells[from].target) { res.reason = 'src'; return res; }
+    if (st.balls[to] !== EMPTY) { res.reason = 'occupied'; return res; }
+    if (L.cells[to].target !== color) { res.reason = 'wrong'; return res; }
+    res.color = color;
+
+    const cluster = findCluster(L, st.balls, from);
+    const dest = [];
+    const seen = new Uint8Array(L.total);
+    const q = [to];
+    seen[to] = 1;
+    for (let h = 0; h < q.length && dest.length < cluster.length; h++) {
+      const c = q[h];
+      dest.push(c);
+      const nb = L.neighbors[c];
+      for (let k = 0; k < nb.length; k++) {
+        const j = nb[k];
+        if (seen[j] || st.balls[j] !== EMPTY || L.cells[j].target !== color) continue;
+        seen[j] = 1;
+        q.push(j);
       }
-      for (const index of cells) openSlots[this.level.cells[index].v]++;
-
-      const queued = new Uint32Array(this.targets.length);
-      for (const color of this.tray) queued[color]++;
-      queued[this.colors[cells[0]]] += cells.length;
-
-      let remaining = 0;
-      for (let color = 0; color < queued.length; color++) {
-        remaining += Math.max(0, queued[color] - openSlots[color]);
-      }
-      return remaining;
     }
+    const n = Math.min(cluster.length, dest.length);
+    if (!n) { res.reason = 'none'; return res; }
 
-    collect(cells) {
-      if (!this.canCollect(cells)) return false;
-      const color = this.colors[cells[0]];
-      for (const index of cells) {
-        this.sourcePresent[index] = 0;
-        this.sourceRemaining--;
-      }
-      for (const index of cells) this.tray.push(color);
-      this.trayTotal = this.tray.length;
-      this.sortIntoOpenSlots();
-      return true;
+    pushUndo(st);
+    for (let k = 0; k < n; k++) {
+      st.balls[cluster[k]] = EMPTY;
+      st.balls[dest[k]] = color;
+      res.pairs.push({ from: cluster[k], to: dest[k], color: color });
     }
+    st.moves++;
+    res.ok = true;
+    res.win = solved(L, st.balls);
+    return res;
+  }
 
-    sortIntoOpenSlots() {
-      const openSlots = this.targets.map(() => []);
-      for (let i = 0; i < this.level.total; i++) {
-        if (!this.sourcePresent[i] && !this.sortedPresent[i]) {
-          openSlots[this.level.cells[i].v].push(i);
-        }
-      }
+  /* --------------------------- лучший ход -------------------------------- */
 
-      const filledByColor = new Uint32Array(this.targets.length);
-      const remaining = [];
-      for (const color of this.tray) {
-        const slots = openSlots[color];
-        const nextSlot = filledByColor[color];
-        if (nextSlot >= slots.length) {
-          remaining.push(color);
-          continue;
-        }
-        this.sortedPresent[slots[nextSlot]] = 1;
-        filledByColor[color]++;
-        this.sorted[color]++;
-        this.sortedTotal++;
-      }
-      this.tray = remaining;
-      this.trayTotal = remaining.length;
+  function emptyByTarget(st) {
+    const L = st.level;
+    const cnt = new Array(L.colorCount).fill(0);
+    const first = new Array(L.colorCount).fill(-1);
+    for (let i = 0; i < L.total; i++) {
+      if (st.balls[i] !== EMPTY) continue;
+      const t = L.cells[i].target;
+      cnt[t]++;
+      if (first[t] < 0) first[t] = i;
     }
+    return { cnt: cnt, first: first };
+  }
 
-    isComplete() {
-      return this.sourceRemaining === 0 && this.trayTotal === 0 && this.sortedTotal === this.total;
-    }
+  /* Самый полезный ход: сначала поставить, что можно; иначе снять группу,
+     после которой больше всего лежащего в лотке встанет на место. */
+  function bestMove(st) {
+    const L = st.level;
+    const inTray = trayCounts(st);
+    const empt = emptyByTarget(st);
 
-    shuffleRemaining(random) {
-      const indices = [];
-      const colors = [];
-      for (let i = 0; i < this.level.total; i++) {
-        if (!this.sourcePresent[i]) continue;
-        indices.push(i);
-        colors.push(this.colors[i]);
+    let bestPlace = -1, bestScore = 0;
+    for (let c = 0; c < L.colorCount; c++) {
+      if (inTray[c] > 0 && empt.cnt[c] > 0) {
+        const sc = Math.min(inTray[c], empt.cnt[c]);
+        if (sc > bestScore) { bestScore = sc; bestPlace = empt.first[c]; }
       }
-      if (indices.length < 2) return false;
-
-      const rng = random || Math.random;
-      for (let i = colors.length - 1; i > 0; i--) {
-        const j = Math.floor(rng() * (i + 1));
-        [colors[i], colors[j]] = [colors[j], colors[i]];
-      }
-      for (let i = 0; i < indices.length; i++) this.colors[indices[i]] = colors[i];
-      return true;
     }
+    if (bestPlace >= 0) return { type: 'place', cell: bestPlace };
+
+    const groups = allClusters(L, st.balls);
+
+    /* прямой перенос: самая выгодная группа, для чьего цвета есть пустые клетки */
+    let bestMv = null, bestMvScore = 0;
+    for (const cl of groups) {
+      const color = st.balls[cl[0]];
+      if (empt.cnt[color] <= 0) continue;
+      const sc = Math.min(cl.length, empt.cnt[color]);
+      if (sc > bestMvScore) { bestMvScore = sc; bestMv = { type: 'move', from: cl[0], to: empt.first[color] }; }
+    }
+    if (bestMv) return bestMv;
+
+    let best = null, bestG = -1e9;
+    for (const cl of groups) {
+      if (st.tray.length >= st.cap) continue;
+      const color = st.balls[cl[0]];
+      const take = Math.min(cl.length, st.cap - st.tray.length);
+      const vac = new Array(L.colorCount).fill(0);
+      for (let k = 0; k < take; k++) vac[L.cells[cl[k]].target]++;
+      let placeable = 0;
+      for (let t = 0; t < L.colorCount; t++) placeable += Math.min(vac[t], inTray[t]);
+      const wantsHome = Math.min(take, empt.cnt[color]);
+      const g = 3 * placeable + 2 * wantsHome - 0.5 * take;
+      if (g > bestG) { bestG = g; best = cl; }
+    }
+    return best ? { type: 'grab', cells: best } : null;
+  }
+
+  function hint(st) {
+    st.hints++;
+    return bestMove(st);
+  }
+
+  /* Жадный решатель: проверяет, что уровень проходится при данном лотке. */
+  function solve(level, balls, cap) {
+    const st = createState(level, balls, cap);
+    let guard = 0, maxTray = 0;
+    while (!solved(level, st.balls) && guard++ < 6000) {
+      const mv = bestMove(st);
+      if (!mv) return { ok: false, moves: st.moves, maxTray: maxTray, left: level.total - correctCount(level, st.balls) };
+      if (mv.type === 'place') fillAt(st, mv.cell);
+      else if (mv.type === 'move') moveDirect(st, mv.from, mv.to);
+      else grab(st, mv.cells[0]);
+      if (st.tray.length > maxTray) maxTray = st.tray.length;
+      st.undo.length = 0;
+    }
+    return { ok: solved(level, st.balls), moves: st.moves, maxTray: maxTray, left: 0 };
+  }
+
+  /* Минимальный лоток, при котором жадный решатель проходит уровень. */
+  function findCap(level, balls) {
+    let cap = level.baseCap;
+    let r = solve(level, balls, cap);
+    for (let tries = 0; !r.ok && tries < 14; tries++) {
+      cap += 4;
+      r = solve(level, balls, cap);
+    }
+    return { cap: cap, ok: r.ok, par: r.moves, maxTray: r.maxTray };
   }
 
   return {
-    CLUSTER_MAX, TRAY_CAPACITY, makeMarbleColors, findCluster, MarbleSortState
+    EMPTY, CLUSTER_MAX,
+    findCluster, allClusters, solved, correctCount,
+    createState, grab, fillAt, moveDirect, undo, hint, bestMove, solve, findCap,
+    trayCounts, trayInsert, snapshot, restore, pushUndo
   };
 });

@@ -1,111 +1,43 @@
 #!/usr/bin/env node
-/* ==========================================================================
-   Симуляция сортировки шариков через лоток на всех уровнях.
-   ========================================================================== */
+/* Симулятор: сам играет уровни по правилам (снять группу, поставить, перенести)
+   и проверяет, что каждый уровень проходим при его лотке.
+   Использование: node tools/simulate.js [--sample N] [--quiet] */
+const fs = require('fs');
+const path = require('path');
 const E = require('../engine.js');
 const M = require('../model.js');
 
 const QUIET = process.argv.includes('--quiet');
-const NO_REPORT = process.argv.includes('--no-report');
-const SAMPLE = (() => {
-  const i = process.argv.indexOf('--sample');
-  return i >= 0 ? Math.max(1, parseInt(process.argv[i + 1], 10) || 0) : 0;
-})();
+const si = process.argv.indexOf('--sample');
+const STEP = si >= 0 ? Math.max(1, parseInt(process.argv[si + 1], 10) || 1) : 1;
 
-function playLevel(n) {
+let ok = 0, bad = [], moves = 0, played = 0, maxTray = 0, kinds = { place: 0, move: 0, grab: 0 };
+const t0 = Date.now();
+for (let n = 1; n <= E.LEVEL_COUNT; n += STEP) {
   const L = E.getLevel(n);
-  const sorter = new M.MarbleSortState(L);
-  let moves = 0;
-  let biggest = 0;
-  let maxTray = 0;
-  const colorUse = new Array(L.colorCount).fill(0);
-
-  const guard = L.total + 1;
-  while (!sorter.isComplete()) {
-    if (moves > guard) throw new Error('зациклились на уровне ' + n);
-
-    let best = null;
-    let bestTraySize = Infinity;
-    const seen = new Uint8Array(L.total);
-    for (let i = 0; i < L.total; i++) {
-      if (!sorter.sourcePresent[i] || seen[i]) continue;
-      const group = M.findCluster(L, sorter.sourcePresent, i, undefined, sorter.colors);
-      for (const index of group) seen[index] = 1;
-      if (!sorter.canCollect(group)) continue;
-      const projectedTraySize = sorter.projectedTraySize(group);
-      if (!best || projectedTraySize < bestTraySize ||
-          (projectedTraySize === bestTraySize && group.length > best.length)) {
-        best = group;
-        bestTraySize = projectedTraySize;
-      }
-    }
-    if (!best || !sorter.collect(best)) throw new Error('нет допустимого хода, уровень ' + n);
-    biggest = Math.max(biggest, best.length);
-    for (const index of best) {
-      colorUse[sorter.colors[index]]++;
-    }
-    maxTray = Math.max(maxTray, sorter.trayTotal);
-    moves++;
+  const balls = E.startBalls(L);
+  const info = M.findCap(L, balls);
+  const st = M.createState(L, balls, info.cap);
+  let guard = 0;
+  while (!M.solved(L, st.balls) && guard++ < 8000) {
+    const mv = M.bestMove(st);
+    if (!mv) break;
+    if (mv.type === 'place') { M.fillAt(st, mv.cell); kinds.place++; }
+    else if (mv.type === 'move') { M.moveDirect(st, mv.from, mv.to); kinds.move++; }
+    else { M.grab(st, mv.cells[0]); kinds.grab++; }
+    maxTray = Math.max(maxTray, st.tray.length);
+    if (st.tray.length > st.cap) { bad.push([n, 'лоток вышел за предел']); break; }
+    st.undo.length = 0;
   }
-
-  return {
-    n, total: L.total, figure: L.figure, colors: L.colorCount,
-    moves, biggest, colorUse, maxTray
-  };
+  played++;
+  if (M.solved(L, st.balls)) { ok++; moves += st.moves; } else bad.push([n, 'не решён']);
 }
 
-function main() {
-  const count = SAMPLE || E.LEVEL_COUNT;
-  const t0 = Date.now();
-  const rows = [];
-  let failures = 0;
-  let totalBeads = 0, totalMoves = 0, biggest = 0, maxTray = 0;
-  let minTotal = 1e9, maxTotal = 0;
-
-  for (let n = 1; n <= count; n++) {
-    try {
-      const r = playLevel(n);
-      rows.push(r);
-      totalBeads += r.total;
-      totalMoves += r.moves;
-      biggest = Math.max(biggest, r.biggest);
-      maxTray = Math.max(maxTray, r.maxTray);
-      minTotal = Math.min(minTotal, r.total);
-      maxTotal = Math.max(maxTotal, r.total);
-      if (!QUIET && n % 300 === 0) {
-        process.stdout.write('  ... ' + n + '/' + count + ' уровней\n');
-      }
-    } catch (e) {
-      failures++;
-      console.error(' FAIL уровень ' + n + ': ' + e.message);
-    }
-  }
-
-  const secs = ((Date.now() - t0) / 1000).toFixed(1);
-  const report = {
-    generatedAt: new Date().toISOString(),
-    engine: { levels: E.LEVEL_COUNT },
-    checked: rows.length,
-    failures,
-    beads: { total: totalBeads, min: minTotal, max: maxTotal, avg: Math.round(totalBeads / Math.max(1, rows.length)) },
-    moves: { total: totalMoves, avg: +(totalMoves / Math.max(1, rows.length)).toFixed(1), biggestCluster: biggest },
-    seconds: +secs
-  };
-
-  if (!NO_REPORT) {
-    const fs = require('fs');
-    const path = require('path');
-    const out = path.join(__dirname, 'simulation-report.json');
-    fs.writeFileSync(out, JSON.stringify({ report, levels: rows }, null, 1) + '\n');
-  }
-
-  console.log('');
-  console.log('Симуляция: ' + rows.length + ' из ' + count + ' уровней, ошибок ' + failures + '.');
-  console.log('Бусин: ' + report.beads.min + '…' + report.beads.max + ', в среднем ' + report.beads.avg + '.');
-  console.log('Ходов: в среднем ' + report.moves.avg + ', самая большая группа ' + biggest + '.');
-  console.log('Максимум шариков в лотке: ' + maxTray + '.');
-  console.log('Время: ' + secs + ' с.' + (NO_REPORT ? '' : ' Отчёт: tools/simulation-report.json'));
-  if (failures) process.exit(1);
+console.log('Симуляция:', ok + ' из ' + played + ' уровней пройдено, ошибок ' + bad.length);
+if (bad.length) console.log('Проблемные:', bad.slice(0, 10).map((b) => b.join(' ')).join('; '));
+console.log('Ходов в среднем:', (moves / Math.max(1, ok)).toFixed(1), '· ходы: поставить', kinds.place, ', перенести', kinds.move, ', снять', kinds.grab);
+console.log('Максимум кристаллов в лотке:', maxTray, '· время', ((Date.now() - t0) / 1000).toFixed(1) + ' с');
+if (!QUIET) {
+  fs.writeFileSync(path.join(__dirname, 'simulation-report.json'), JSON.stringify({ played, ok, bad: bad.slice(0, 50), avgMoves: moves / Math.max(1, ok), kinds, maxTray }, null, 2));
 }
-
-main();
+process.exit(bad.length ? 1 : 0);

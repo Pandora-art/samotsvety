@@ -261,65 +261,39 @@ svg { display: block; }
 
 /* ------------------------------ лоток ----------------------------------- */
 
-.sorter-area { display: flex; flex-direction: column; gap: 10px; }
+.tray-area { display: flex; flex-direction: column; gap: 10px; }
 
-.sorter-caption {
+.tray-caption {
   display: flex; align-items: center; justify-content: space-between;
   padding: 0 6px;
   font-size: 11.5px; letter-spacing: 0.12em; text-transform: uppercase;
   color: var(--muted); font-weight: 800;
 }
-.sorter-caption span { display: flex; align-items: center; gap: 7px; }
-.sorter-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 0 3px rgba(51, 194, 164, 0.18); }
-.sorter-caption b { font-size: 12.5px; color: var(--ink-2); letter-spacing: 0.02em; }
+.tray-caption span { display: flex; align-items: center; gap: 7px; }
+.tray-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 0 3px rgba(51, 194, 164, 0.18); }
+.tray-caption b { font-size: 12.5px; color: var(--ink-2); letter-spacing: 0.02em; }
 
-.sorter-board {
-  min-height: 64px;
-  padding: 10px 12px;
-  border-radius: 20px;
-  background: linear-gradient(180deg, #ffffff 0%, #f2f5fd 100%);
-  border: 1px solid var(--line);
-  box-shadow: var(--shadow), inset 0 2px 6px rgba(30, 44, 88, 0.06);
+/* лоток: рамка и светлое углубление, как в референсе */
+.tray-box {
+  position: relative;
+  height: 92px;
+  padding: 7px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, #d9def6 0%, #c3caec 100%);
+  border: 2px solid #a9b2dc;
+  box-shadow: 0 14px 26px -16px rgba(40, 52, 110, 0.6), inset 0 2px 0 rgba(255, 255, 255, 0.6);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
 }
-.sorter-grid {
-  display: grid;
-  grid-template-columns: repeat(25, minmax(0, 1fr));
-  grid-template-rows: repeat(2, 10px);
-  align-content: center;
-  gap: 3px;
-  min-height: 23px;
-  max-height: 23px;
-  overflow: hidden;
+.tray-box::before {
+  content: ""; position: absolute; inset: 7px; border-radius: 15px;
+  background: linear-gradient(180deg, #b6c0f0 0%, #cdd5fb 100%);
+  box-shadow: inset 0 3px 8px rgba(44, 56, 120, 0.35);
 }
-.tray-slot {
-  display: grid;
-  place-items: center;
-  min-width: 0;
-  border-radius: 50%;
-  background: rgba(36, 48, 84, 0.1);
-  box-shadow: inset 0 1px 2px rgba(24, 30, 52, 0.15);
-}
-.tray-slot.filled { background: transparent; box-shadow: none; }
-.tray-slot.receiving .tray-marble { opacity: 0; }
-.tray-marble {
-  display: block;
-  width: 100%;
-  height: 100%;
-  flex: none;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(circle at 32% 28%, rgba(255,255,255,0.95) 0%, var(--sort-color) 48%, var(--sort-color) 100%);
-  box-shadow: inset -1px -1px 2px rgba(24, 20, 45, 0.32), 0 1px 2px rgba(24, 20, 45, 0.24);
-}
-.flying-marble {
-  position: fixed;
-  z-index: 25;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  pointer-events: none;
-  background: radial-gradient(circle at 30% 26%, #fff 0%, var(--sort-color) 45%, var(--sort-color) 100%);
-  box-shadow: inset -2px -2px 3px rgba(24, 20, 45, 0.35), 0 2px 5px rgba(24, 20, 45, 0.25);
-}
+.tray-box.full { border-color: #e2566b; box-shadow: 0 0 0 3px rgba(226, 86, 107, 0.22), 0 14px 26px -16px rgba(40, 52, 110, 0.6); }
+.tray-inner { position: absolute; inset: 7px; border-radius: 15px; overflow: hidden; }
+#tray { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+#fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 6; }
 
 /* ---------------------------- инструменты -------------------------------- */
 
@@ -514,14 +488,13 @@ svg { display: block; }
 /* --------------------------- адаптив ------------------------------------ */
 
 @media (min-height: 760px) {
-  .sorter-board { min-height: 64px; }
+  .tray-box { height: 84px; }
   .tool { height: 64px; }
 }
 @media (max-height: 660px) {
   .home-body { gap: 10px; }
   #home-preview { height: 22vh; min-height: 120px; }
-  .sorter-board { min-height: 56px; padding: 6px 10px; }
-  .sorter-grid { min-height: 23px; max-height: 23px; }
+  .tray-box { height: 72px; }
   .tool { height: 54px; }
   .tool span { font-size: 11px; }
 }

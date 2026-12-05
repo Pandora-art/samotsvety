@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#e9edf8">
-<title>Шарики — сортировка</title>
+<title>Кристаллы — сортировка</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -34,8 +34,8 @@
           <circle cx="28" cy="39" r="3" fill="#fff" opacity=".8"/>
         </svg>
         <div class="logo-text">
-          <h1>Шарики</h1>
-          <p>сортировка шариков</p>
+          <h1>Кристаллы</h1>
+          <p>сортировка кристаллов</p>
         </div>
       </div>
       <button class="icon-btn" id="btn-settings" aria-label="Настройки"></button>
@@ -93,22 +93,22 @@
       <div class="combo" id="combo"></div>
     </div>
 
-    <footer class="sorter-area">
-      <div class="sorter-caption">
-        <span><i class="sorter-dot"></i> ЛОТОК ДЛЯ ШАРИКОВ</span>
-        <b id="sort-count">0 шариков</b>
+    <footer class="tray-area">
+      <div class="tray-caption">
+        <span><i class="tray-dot"></i> ЛОТОК</span>
+        <b id="tray-count">0 / 40</b>
       </div>
-      <div class="sorter-board">
-        <div class="sorter-grid" id="sorter-grid" aria-label="Шарики в лотке"></div>
+      <div class="tray-box" id="tray-box">
+        <div class="tray-inner"><canvas id="tray" aria-label="Кристаллы в лотке"></canvas></div>
       </div>
       <div class="tools">
         <button class="tool" data-tool="hint" aria-label="Подсказка">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4.9 1.1.9 1.8V16h5.2v-.3c0-.7.3-1.4.9-1.8A6 6 0 0 0 12 3Z"/></svg>
           <span>Подсказка</span>
         </button>
-        <button class="tool" data-tool="shuffle" aria-label="Перемешать шарики">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M4 4l5 5m4 4 3 3m0 0 5 5v-5m0 5h-5"/></svg>
-          <span>Перемешать</span>
+        <button class="tool" data-tool="undo" aria-label="Отменить ход">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12h-2" transform="translate(0 -3)"/></svg>
+          <span>Отменить</span>
         </button>
         <button class="tool" data-tool="restart" aria-label="Заново">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5"/></svg>
@@ -116,6 +116,7 @@
         </button>
       </div>
     </footer>
+    <canvas id="fx" aria-hidden="true"></canvas>
   </section>
 
   <!-- ===================== ВСЕ УРОВНИ ===================== -->
@@ -134,7 +135,7 @@
     </header>
     <div class="stages-scroll" id="stages-scroll">
       <div class="stages-grid" id="stages-grid"></div>
-      <div class="list-end">Это все 300 этапов. Дальше — только шарики.</div>
+      <div class="list-end">Это все 300 этапов. Дальше — только кристаллы.</div>
     </div>
   </section>
 
@@ -173,7 +174,7 @@
     </header>
     <div class="settings-body">
       <div class="setting-row">
-        <div><strong>Звук</strong><span>спокойные звуки шариков</span></div>
+        <div><strong>Звук</strong><span>тихие кристальные переливы</span></div>
         <button class="switch" id="sw-sound" role="switch" aria-checked="true"><i></i></button>
       </div>
       <div class="setting-row">
@@ -186,8 +187,8 @@
       </div>
 
       <div class="about-card">
-        <strong>Шарики</strong>
-        <p>2400 уровней. Собирайте связные группы и сортируйте шарики по цветам. Без рекламы, энергии и таймеров.</p>
+        <strong>Кристаллы</strong>
+        <p>2400 уровней. Тапните группу кристаллов не на своём месте — она уйдёт в лоток. Тапните пустое место — подходящие кристаллы встанут туда. Без рекламы, энергии и таймеров.</p>
         <p class="dim">Уровни генерируются математически: каждый уникален и всегда доступен заново.</p>
       </div>
 
@@ -213,7 +214,7 @@
       <canvas id="win-art"></canvas>
       <div class="stars" id="win-stars"><i>★</i><i>★</i><i>★</i></div>
       <h3 id="win-title">Уровень пройден</h3>
-      <p id="win-sub">Все шарики разложены по цветам.</p>
+      <p id="win-sub">Все кристаллы на своих местах.</p>
       <div class="win-actions">
         <button class="primary-btn" id="btn-next">Дальше</button>
         <button class="ghost-btn" id="btn-to-map">К этапам</button>
