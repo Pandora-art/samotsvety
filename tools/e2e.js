@@ -44,15 +44,16 @@ async function main() {
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await send('Page.navigate', { url: URL_ }); await sleep(2200);
 
-  const info = await js('({total:__game.level.total, filled:__game.board.filledCount, bag:__game.bag.slots(), screen:document.querySelector(".screen.active").id, colors:__game.level.colorCount})');
+  const info = await js('({total:__game.level.total, filled:__game.board.filledCount, sorted:__game.sorter.sortedTotal, screen:document.querySelector(".screen.active").id, colors:__game.level.colorCount})');
   check('уровень открылся', info.screen === 'screen-game', info.screen);
   check('фигура из бусин', info.total > 150, info.total + ' бусин');
   check('все бусины на месте', info.filled === info.total);
-  check('мешок пуст', info.bag === 0);
+  check('сортировка пуста', info.sorted === 0);
+  check('показаны цветовые секции', (await js('document.querySelectorAll("#sorter-grid .sort-color").length')) >= 3);
   check('в палитре 4+ цвета', info.colors >= 4, info.colors);
 
   async function firstCell() {
-    return js('(()=>{const g=__game;for(let i=0;i<g.level.total;i++){if(!g.board.filled[i])continue;const c=__M.findCluster(g.level,g.board.filled,i,24);if(c.length>2)return i}return -1})()');
+    return js('(()=>{const g=__game;for(let i=0;i<g.level.total;i++){if(!g.board.filled[i])continue;const c=__M.findCluster(g.level,g.board.filled,i);if(c.length>2)return i}return -1})()');
   }
   async function cellXY(i) {
     return js(`(()=>{const b=__game.board,L=__game.level,c=L.cells[${i}],r=b.canvas.getBoundingClientRect();
@@ -65,12 +66,8 @@ async function main() {
   await tap(p0.x, p0.y); await sleep(320);
   const after = await js('__game.board.filledCount');
   check('тап снимает группу', after < before, 'снято ' + (before - after));
-  check('группа попала в мешок', (await js('__game.bag.slots()')) > 0, 'бусин в мешке: ' + (await js('__game.bag.slots()')));
-  check('счётчик мешка обновился', (await js('document.querySelector("#bag-count").textContent')).includes('/'));
-
-  await js('document.querySelector("#bag-bin").click(); true'); await sleep(380);
-  check('мешок собран', (await js('__game.bag.slots()')) === 0);
-  check('сбор засчитан', (await js('__game.bagsCollected')) === 1);
+  check('группа записана в сортировку', (await js('__game.sorter.sortedTotal')) > 0);
+  check('счётчик сортировки обновился', (await js('document.querySelector("#sort-count").textContent')).includes('/'));
 
   /* подсказка */
   await js('document.querySelector(\'[data-tool="hint"]\').click(); true'); await sleep(160);
@@ -85,15 +82,14 @@ async function main() {
     if (busy) { await sleep(90); continue; }
     const filled = await js('__game.board.filledCount');
     if (filled === 0) { await sleep(650); continue; }
-    const bagSlots = await js('__game.bag.slots()');
-    if (bagSlots >= 50) { await js('document.querySelector("#bag-bin").click(); true'); await sleep(380); continue; }
-    const i = await js('(()=>{const g=__game;for(let i=0;i<g.level.total;i++){if(!g.board.filled[i])continue;const c=__M.findCluster(g.level,g.board.filled,i,24);if(g.bag.canAddAll(c,g.level))return i}return -1})()');
-    if (i < 0) { await js('document.querySelector("#bag-bin").click(); true'); await sleep(380); continue; }
+    const i = await js('(()=>{const g=__game;for(let i=0;i<g.level.total;i++){if(g.board.filled[i])return i}return -1})()');
+    if (i < 0) { await sleep(100); continue; }
     const p = await cellXY(i);
     await tap(p.x, p.y); await sleep(210);
   }
 
   check('уровень пройден', await js('document.querySelector("#modal-win").classList.contains("show")'));
+  check('все шарики отсортированы', (await js('__game.sorter.isComplete()')) === true);
   check('звёзды начислены', (await js('__game.starsFor()')) >= 1);
   const saved = await js('(()=>{try{return JSON.parse(localStorage.getItem("samotsvety.v1")||"{}")}catch(e){return {}}})()');
   check('прогресс в localStorage', saved && saved.stars && Object.keys(saved.stars).length > 0);

@@ -8,9 +8,6 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  /* Мешок вмещает ровно 50 бусин. Бусины не сливаются: это сортировка,
-     одинаковые цвета просто встают рядом. */
-  const BAG_SLOTS = 50;
   const CLUSTER_MAX = 24;
 
   /**
@@ -42,68 +39,35 @@
     return out;
   }
 
-  class Bag {
-    constructor(capacity) {
-      this.capacity = capacity || BAG_SLOTS;
-      this.items = []; /* { v } — одна бусина */
+  class ColorSorter {
+    constructor(level) {
+      this.targets = level.counts.slice();
+      this.sorted = this.targets.map(() => 0);
+      this.total = this.targets.reduce((sum, count) => sum + count, 0);
+      this.sortedTotal = 0;
     }
 
-    slots() { return this.items.length; }
-    free() { return Math.max(0, this.capacity - this.items.length); }
-
-    count(v) {
-      let n = 0;
-      for (const it of this.items) if (it.v === v) n++;
-      return n;
-    }
-
-    colors() {
-      const out = [];
-      for (const it of this.items) if (out.indexOf(it.v) < 0) out.push(it.v);
-      return out;
-    }
-
-    canAdd() {
-      return this.items.length < this.capacity;
-    }
-
-    add(v) {
-      if (!this.canAdd()) return false;
-      /* одинаковые цвета встают рядом, порядок групп — по первому появлению */
-      let at = this.items.length;
-      for (let i = this.items.length - 1; i >= 0; i--) {
-        if (this.items[i].v === v) { at = i + 1; break; }
+    sort(cells, level) {
+      if (!Array.isArray(cells) || cells.length === 0) return false;
+      const first = level.cells[cells[0]];
+      if (!first) return false;
+      const color = first.v;
+      if (this.targets[color] === undefined || this.sorted[color] + cells.length > this.targets[color]) return false;
+      const unique = new Set();
+      for (const index of cells) {
+        const cell = level.cells[index];
+        if (!cell || cell.v !== color || unique.has(index)) return false;
+        unique.add(index);
       }
-      this.items.splice(at, 0, { v: v });
+      this.sorted[color] += cells.length;
+      this.sortedTotal += cells.length;
       return true;
     }
 
-    /* Положить всю группу. Возвращает false, если не помещается целиком. */
-    canAddAll(cells) {
-      return this.items.length + cells.length <= this.capacity;
-    }
-
-    addAll(cells, level) {
-      if (!this.canAddAll(cells)) return false;
-      for (let i = 0; i < cells.length; i++) this.add(level.cells[cells[i]].v);
-      return true;
-    }
-
-    collect() {
-      const out = { total: this.items.length, colors: this.colors() };
-      this.items = [];
-      return out;
-    }
-
-    clone() {
-      const b = new Bag(this.capacity);
-      b.items = this.items.map((it) => ({ v: it.v }));
-      return b;
-    }
+    isComplete() { return this.sortedTotal === this.total; }
   }
 
   return {
-    BAG_SLOTS, CLUSTER_MAX,
-    findCluster, Bag
+    CLUSTER_MAX, findCluster, ColorSorter
   };
 });

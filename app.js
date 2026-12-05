@@ -91,14 +91,9 @@
       this.note(f, 0.3, 'triangle', 0.3);
       this.note(f * 2.01, 0.15, 'sine', 0.09);
     },
-    wrong() { this.note(146.8, 0.2, 'sine', 0.36); this.note(138.6, 0.24, 'triangle', 0.16); },
     complete() {
       [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) =>
         setTimeout(() => this.note(f, 0.55, 'triangle', 0.34), i * 95));
-    },
-    collect() {
-      [392, 523.25, 659.25, 783.99].forEach((f, i) =>
-        setTimeout(() => this.note(f, 0.34, 'sine', 0.22), i * 55));
     },
     tap() { this.note(880, 0.06, 'sine', 0.1); }
   };
@@ -640,162 +635,57 @@
     }
   }
 
-  /* -------------------------------- мешок -------------------------------- */
+  /* ------------------------ прогресс сортировки ------------------------- */
 
-  class BagView {
-    constructor(canvas) {
-      this.canvas = canvas;
-      this.ctx = canvas.getContext('2d');
+  class SortView {
+    constructor(grid, count) {
+      this.grid = grid;
+      this.count = count;
+      this.sorter = null;
       this.level = null;
-      this.bag = null;
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-      this.flashT = 0;
-      this.collectT = 0;
-      this.running = false;
-      this.lastT = 0;
-      this.loop = this.loop.bind(this);
-      this.resize();
-      window.addEventListener('resize', () => this.resize());
     }
 
-    resize() {
-      const bin = this.canvas.parentElement;
-      const r = bin ? bin.getBoundingClientRect() : { width: 340, height: 132 };
-      this.w = Math.max(1, Math.round(r.width));
-      this.h = Math.max(1, Math.round(r.height));
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-      this.canvas.width = Math.round(this.w * this.dpr);
-      this.canvas.height = Math.round(this.h * this.dpr);
-      this.canvas.style.width = this.w + 'px';
-      this.canvas.style.height = this.h + 'px';
-      this.draw(performance.now());
-    }
-
-    setBag(bag, level) {
-      this.bag = bag;
+    setSorter(sorter, level) {
+      this.sorter = sorter;
       this.level = level;
-      this.start();
-    }
-
-    burst() { this.flashT = performance.now(); }
-    collectFlash() { this.collectT = performance.now(); }
-
-    start() {
-      if (this.running) return;
-      this.running = true;
-      this.lastT = performance.now();
-      requestAnimationFrame(this.loop);
-    }
-
-    stop() { this.running = false; }
-
-    loop(t) {
-      if (!this.running) return;
-      const dt = Math.min(48, t - this.lastT) / 1000;
-      this.lastT = t;
-      this.draw(t, dt);
-      requestAnimationFrame(this.loop);
-    }
-
-    layout() {
-      const n = this.bag ? this.bag.items.length : 0;
-      const rows = n > 36 ? 3 : n > 18 ? 2 : 1;
-      const COLS = 18;
-      const pad = 20;
-      const x0 = pad, x1 = this.w - pad;
-      const step = (x1 - x0) / (COLS - 1);
-      const r = Math.min(13, Math.max(5, Math.min(step * 0.5, this.h * 0.16)));
-      const rowY = rows === 3
-        ? [this.h * 0.30, this.h * 0.56, this.h * 0.82]
-        : rows === 2 ? [this.h * 0.44, this.h * 0.76] : [this.h * 0.56];
-      return { n, rows, COLS, x0, step, r, rowY };
-    }
-
-    draw(now, dt) {
-      if (!this.bag) return;
-      const ctx = this.ctx;
-      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      ctx.clearRect(0, 0, this.w, this.h);
-      const W = this.w, H = this.h;
-
-      if (this.bag.items.length === 0) {
-        ctx.fillStyle = 'rgba(114,124,156,0.8)';
-        ctx.font = '700 11px ui-rounded, -apple-system, system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('тапните по группе одного цвета', W / 2, H / 2 + 4);
-        ctx.textAlign = 'left';
-        return;
+      this.grid.replaceChildren();
+      this.cells = [];
+      for (let v = 0; v < sorter.targets.length; v++) {
+        const target = sorter.targets[v];
+        if (!target) continue;
+        const item = document.createElement('div');
+        item.className = 'sort-color';
+        item.style.setProperty('--sort-color', level.colors[v]);
+        item.innerHTML = '<div class="sort-color-head"><i class="sort-swatch"></i><b class="sort-value"></b></div><div class="sort-track"><i></i></div>';
+        this.grid.appendChild(item);
+        this.cells[v] = item;
       }
+      this.update();
+    }
 
-      const L = this.layout();
-      const flash = now - this.flashT;
-      const collecting = now - this.collectT;
-      for (let i = 0; i < this.bag.items.length; i++) {
-        const it = this.bag.items[i];
-        const row = Math.floor(i / L.COLS);
-        const col = i % L.COLS;
-        const inRow = Math.min(L.COLS, this.bag.items.length - row * L.COLS);
-        const startX = (W - (Math.max(1, inRow) - 1) * L.step) / 2;
-        const x = startX + col * L.step;
-        const y = L.rowY[row];
-        let r = L.r * 0.94;
-        let alpha = 1;
-        if (collecting < 380) {
-          const k = collecting / 380;
-          r *= 1 - k * 0.55;
-          alpha = 1 - k;
-        } else if (flash < 220) {
-          const k = flash / 220;
-          r *= 1 + Math.sin(k * Math.PI) * 0.16;
-        }
-        const color = this.level.colors[it.v];
-        ctx.globalAlpha = alpha;
-        this.drawSmall(ctx, x, y, r, color);
-        ctx.globalAlpha = 1;
+    update() {
+      if (!this.sorter) return;
+      this.count.textContent = this.sorter.sortedTotal + ' / ' + this.sorter.total;
+      for (let v = 0; v < this.cells.length; v++) {
+        const item = this.cells[v];
+        if (!item) continue;
+        const sorted = this.sorter.sorted[v];
+        const target = this.sorter.targets[v];
+        item.querySelector('.sort-value').textContent = sorted + ' / ' + target;
+        item.querySelector('.sort-track i').style.width = (sorted / target * 100) + '%';
+        item.classList.toggle('complete', sorted === target);
       }
-
     }
-
-    drawSmall(ctx, x, y, r, color) {
-      ctx.save();
-      ctx.shadowColor = 'rgba(30,44,88,0.22)';
-      ctx.shadowBlur = r * 0.5;
-      ctx.shadowOffsetY = r * 0.18;
-      beadPath(ctx, x, y, r * 0.98);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.restore();
-
-      const rot = 0.22 + ((Math.round(x + y) >> 1) % 3) * (Math.PI / 3);
-      const g = ctx.createRadialGradient(x - r * 0.25, y - r * 0.3, r * 0.05, x, y, r * 1.05);
-      g.addColorStop(0, shade(color, 0.5));
-      g.addColorStop(0.5, color);
-      g.addColorStop(1, shade(color, -0.46));
-      gemPath(ctx, x, y, r * 0.98, rot);
-      ctx.fillStyle = g;
-      ctx.fill();
-
-      gemPath(ctx, x - r * 0.08, y - r * 0.1, r * 0.46, rot);
-      ctx.fillStyle = 'rgba(255,255,255,0.55)';
-      ctx.fill();
-      gemPath(ctx, x, y, r * 0.94, rot);
-      ctx.strokeStyle = 'rgba(24,16,44,0.3)';
-      ctx.lineWidth = Math.max(0.6, r * 0.07);
-      ctx.stroke();
-    }
-
   }
 
   /* -------------------------------- игра --------------------------------- */
 
   const game = {
     board: null,
-    bagView: null,
-    bag: null,
+    sortView: null,
+    sorter: null,
     level: null,
     hintsUsed: 0,
-    blocked: 0,
-    bagsCollected: 0,
     busy: false,
     finished: false,
     returnTo: 'home',
@@ -803,9 +693,7 @@
     init() {
       this.board = new Board($('#board'));
       this.board.game = this;
-      this.bagView = new BagView($('#bag'));
-      const bin = $('#bag-bin');
-      if (bin) bin.addEventListener('click', () => this.collectBag());
+      this.sortView = new SortView($('#sorter-grid'), $('#sort-count'));
     },
 
     start(n, from) {
@@ -813,14 +701,12 @@
       this.returnTo = from || 'home';
       this.level = E.getLevel(n);
       this.hintsUsed = 0;
-      this.blocked = 0;
-      this.bagsCollected = 0;
       this.busy = false;
       this.finished = false;
-      this.bag = new M.Bag(M.BAG_SLOTS);
+      this.sorter = new M.ColorSorter(this.level);
       this.board.hintOn = !!S.hints;
       this.board.setLevel(this.level);
-      this.bagView.setBag(this.bag, this.level);
+      this.sortView.setSorter(this.sorter, this.level);
       this.updateHUD();
       $('#level-label').textContent = 'Уровень ' + n;
       $('#combo').classList.remove('show');
@@ -828,8 +714,6 @@
       Sound.resume();
       requestAnimationFrame(() => {
         this.board.layout();
-        this.bagView.resize();
-        this.bagView.draw(performance.now(), 0);
       });
     },
 
@@ -838,15 +722,10 @@
       const L = this.level;
       const cell = L.cells[i];
       if (!cell || !this.board.filled[i]) return;
-      const cluster = M.findCluster(L, this.board.filled, i, M.CLUSTER_MAX);
+      const cluster = M.findCluster(L, this.board.filled, i);
       if (!cluster.length) return;
-      if (!this.bag.canAddAll(cluster, L)) {
-        this.blocked++;
-        this.board.hint(cluster, 500);
-        this.bagView.burst();
-        Sound.wrong();
-        vibe(12);
-        toast('Лоток полон — нажмите «Забрать»');
+      if (!this.sorter.sort(cluster, L)) {
+        toast('Не удалось отсортировать эту группу');
         return;
       }
       this.busy = true;
@@ -855,10 +734,8 @@
       vibe(6);
       setTimeout(() => {
         if (!this.level) return;
-        this.bag.addAll(cluster, L);
         this.board.removeCluster(cluster);
-        this.bagView.burst();
-        this.bagView.draw(performance.now(), 0);
+        this.sortView.update();
         this.busy = false;
         this.updateHUD();
         if (this.board.filledCount === 0) {
@@ -867,54 +744,30 @@
       }, 150);
     },
 
-    collectBag() {
-      if (!this.level || this.busy || !this.bag || this.bag.slots() === 0) return;
-      const got = this.bag.collect();
-      this.bagsCollected++;
-      this.bagView.collectFlash();
-      this.bagView.burst();
-      this.updateHUD();
-      Sound.collect();
-      vibe(14);
-      toast('+' + got.total + ' самоцветов');
-      if (this.board.filledCount === 0) setTimeout(() => this.finish(), 420);
-    },
-
     updateHUD() {
       const total = this.level ? this.level.total : 1;
-      const done = this.level ? total - this.board.filledCount : 0;
+      const done = this.sorter ? this.sorter.sortedTotal : 0;
       $('#level-count').textContent = done + ' / ' + total;
       $('#bar-fill').style.width = (done / total) * 100 + '%';
-      if (this.bag) {
-        const n = this.bag.slots();
-        $('#bag-count').textContent = n + ' / ' + M.BAG_SLOTS;
-        const full = n >= M.BAG_SLOTS;
-        $('#bag-bin').classList.toggle('full', full);
-        const main = document.querySelector('.tool-main');
-        if (main) main.classList.toggle('full', full);
-      }
     },
 
     finish() {
       if (!this.level || this.busy || this.finished) return;
-      this.finished = true;
-      if (this.bag.slots() > 0) {
-        const got = this.bag.collect();
-        this.bagsCollected++;
-        this.bagView.collectFlash();
-        this.updateHUD();
+      if (!this.sorter.isComplete()) {
+        toast('Сначала отсортируйте шарики по цветам');
+        return;
       }
+      this.finished = true;
       this.complete();
     },
 
     hint() {
       if (!this.level || this.busy) return;
-      if (this.bag.slots() >= M.BAG_SLOTS) { toast('Сначала заберите кристаллы из лотка'); return; }
       let best = null;
       const seen = new Uint8Array(this.level.total);
       for (let i = 0; i < this.level.total; i++) {
         if (!this.board.filled[i] || seen[i]) continue;
-        const cl = M.findCluster(this.level, this.board.filled, i, M.CLUSTER_MAX);
+        const cl = M.findCluster(this.level, this.board.filled, i);
         for (const j of cl) seen[j] = 1;
         if (!best || cl.length > best.length) best = cl;
       }
@@ -927,15 +780,12 @@
 
     restart() {
       if (!this.level) return;
-      this.bagsCollected = 0;
       this.busy = false;
       this.finished = false;
-      this.bag = new M.Bag(M.BAG_SLOTS);
+      this.sorter = new M.ColorSorter(this.level);
       this.board.setLevel(this.level);
-      this.bagView.setBag(this.bag, this.level);
-      this.bagView.draw(performance.now(), 0);
+      this.sortView.setSorter(this.sorter, this.level);
       this.hintsUsed = 0;
-      this.blocked = 0;
       this.updateHUD();
       toast('Уровень заново');
     },
@@ -961,7 +811,7 @@
       vibe(18);
       drawThumb($('#win-art'), this.level, { pad: 6 });
       $('#win-title').textContent = 'Уровень собран!';
-      $('#win-sub').textContent = 'Уровень ' + n + ' · ' + this.level.figureTitle + ' · лотков: ' + this.bagsCollected;
+      $('#win-sub').textContent = 'Уровень ' + n + ' · ' + this.level.figureTitle + ' · все цвета отсортированы';
       const starEls = $$('#win-stars i');
       starEls.forEach((el) => el.classList.remove('on'));
       openModal('modal-win');
@@ -970,11 +820,8 @@
     },
 
     starsFor() {
-      /* при мешке на 50 бусин и группе до 24 в мешок обычно влезает
-         чуть меньше 50 бусин; целевое число мешков — с небольшим запасом */
-      const target = Math.max(2, Math.ceil(this.level.total / 55));
-      if (this.hintsUsed === 0 && this.bagsCollected <= target + 1) return 3;
-      if (this.hintsUsed <= 2 && this.bagsCollected <= target + 3) return 2;
+      if (this.hintsUsed === 0) return 3;
+      if (this.hintsUsed <= 2) return 2;
       return 1;
     },
 
@@ -997,7 +844,7 @@
     if (screenStack.length > 12) screenStack.shift();
     currentScreen = name;
     $$('.screen').forEach((el) => el.classList.toggle('active', el.id === 'screen-' + name));
-    if (name !== 'game') { game.board.stop(); game.bagView.stop(); }
+    if (name !== 'game') game.board.stop();
     if (name === 'home') refreshHome();
     if (name === 'stages') renderStages();
     if (name === 'settings') syncSettings();
@@ -1159,7 +1006,6 @@
       b.addEventListener('click', () => {
         const t = b.dataset.tool;
         if (t === 'hint') game.hint();
-        if (t === 'collect') game.collectBag();
         if (t === 'restart') game.restart();
       });
     });
@@ -1223,12 +1069,12 @@
     });
 
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) { game.board.stop(); game.bagView.stop(); }
-      else if (currentScreen === 'game') { game.board.start(); game.bagView.start(); }
+      if (document.hidden) game.board.stop();
+      else if (currentScreen === 'game') game.board.start();
     });
 
     window.addEventListener('resize', () => {
-      if (currentScreen === 'game') { game.board.layout(); game.bagView.resize(); }
+      if (currentScreen === 'game') game.board.layout();
     });
   }
 
@@ -1251,16 +1097,19 @@
         let guard = 0;
         const step = () => {
           if (guard++ > 6000) { document.title = 'AUTO timeout left=' + game.board.filledCount; return; }
-          if (game.finished) { document.title = 'AUTO win moves=' + guard + ' bags=' + game.bagsCollected + ' stars=' + game.starsFor() + ' hints=' + game.hintsUsed + ' target=' + Math.ceil(game.level.total / 55); return; }
+          if (game.finished) { document.title = 'AUTO win moves=' + guard + ' sorted=' + game.sorter.sortedTotal + '/' + game.sorter.total + ' stars=' + game.starsFor() + ' hints=' + game.hintsUsed; return; }
           if (game.busy) { setTimeout(step, 8); return; }
           const b = game.board, L = game.level;
           let i = -1;
           for (let k = 0; k < b.filled.length; k++) {
             if (!b.filled[k]) continue;
-            const cl = M.findCluster(L, b.filled, k, M.CLUSTER_MAX);
-            if (game.bag.canAddAll(cl, L)) { i = k; break; }
+            const cl = M.findCluster(L, b.filled, k);
+            if (cl.length) { i = k; break; }
           }
-          if (i < 0) { game.collectBag(); setTimeout(step, 8); return; }
+          if (i < 0) {
+            document.title = 'AUTO stuck: unsorted=' + (game.sorter.total - game.sorter.sortedTotal);
+            return;
+          }
           game.boardTap(i);
           setTimeout(step, 8);
         };

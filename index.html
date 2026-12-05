@@ -90,23 +90,18 @@
       <div class="combo" id="combo"></div>
     </div>
 
-    <footer class="bag-area">
-      <div class="bag-caption">
-        <span><i class="bag-dot"></i> ЛОТОК</span>
-        <b id="bag-count">0 / 50</b>
+    <footer class="sorter-area">
+      <div class="sorter-caption">
+        <span><i class="sorter-dot"></i> СОРТИРОВКА ПО ЦВЕТАМ</span>
+        <b id="sort-count">0 / 0</b>
       </div>
-      <button class="bag-bin" id="bag-bin" aria-label="Забрать из лотка">
-        <canvas id="bag"></canvas>
-        <span class="bag-full" id="bag-full">СОБРАТЬ</span>
-      </button>
+      <div class="sorter-board">
+        <div class="sorter-grid" id="sorter-grid"></div>
+      </div>
       <div class="tools">
         <button class="tool" data-tool="hint" aria-label="Подсказка">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4.9 1.1.9 1.8V16h5.2v-.3c0-.7.3-1.4.9-1.8A6 6 0 0 0 12 3Z"/></svg>
           <span>Подсказка</span>
-        </button>
-        <button class="tool tool-main" data-tool="collect" aria-label="Забрать из лотка">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10l2.5 6.5V20H4.5V10.5L7 4Z"/><path d="M8.5 4c0 3 1.5 4.5 3.5 4.5S15.5 7 15.5 4"/><path d="M8 13h8"/></svg>
-          <span>Забрать</span>
         </button>
         <button class="tool" data-tool="restart" aria-label="Заново">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5"/></svg>
@@ -185,7 +180,7 @@
 
       <div class="about-card">
         <strong>Кристаллы</strong>
-        <p>2400 уровней. Тапайте по группе кристаллов одного цвета — она уезжает в лоток и сортируется. Ни рекламы, ни энергии, ни таймеров.</p>
+        <p>2400 уровней. Собирайте связные группы и сортируйте кристаллы по цветам. Без рекламы, энергии и таймеров.</p>
         <p class="dim">Уровни генерируются математически: каждый уникален и всегда доступен заново.</p>
       </div>
 
