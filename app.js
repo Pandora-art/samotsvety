@@ -904,6 +904,21 @@
         ctx.drawImage(sp.cv, x - sz / 2, y - sz / 2, sz, sz);
       }
     }
+
+    update() {
+      if (!this.sorter) return;
+      this.count.textContent = this.sorter.trayTotal + ' / ' + this.sorter.trayCapacity;
+      this.grid.style.setProperty('--tray-columns', Math.ceil(this.sorter.trayCapacity / 2));
+      this.grid.replaceChildren();
+      for (const color of this.sorter.tray) {
+        const bead = document.createElement('i');
+        bead.className = 'tray-marble';
+        bead.style.setProperty('--sort-color', this.level.colors[color]);
+        bead.setAttribute('aria-hidden', 'true');
+        this.grid.appendChild(bead);
+      }
+      this.grid.setAttribute('aria-label', 'Шариков в лотке: ' + this.sorter.trayTotal);
+    }
   }
 
   /* -------------------------------- игра --------------------------------- */
@@ -1170,6 +1185,59 @@
       Sound.tap();
     },
 
+    clearTray() {
+      if (!this.level || this.busy || this.finished) return;
+      const restored = this.sorter.returnTrayToBoard();
+      if (restored.length === 0) {
+        toast('Лоток уже пуст');
+        return;
+      }
+      this.board.syncState(this.sorter, restored);
+      this.sortView.update();
+      this.updateHUD();
+      toast('Шарики случайно возвращены на поле');
+    },
+
+    startAreaSort() {
+      if (!this.level || this.busy || this.finished) return;
+      this.selectingArea = !this.selectingArea;
+      this.board.areaRect = null;
+      this.board.dragStart = null;
+      toast(this.selectingArea
+        ? 'Проведите по участку поля: не больше 5% шариков'
+        : 'Выбор участка отменён');
+    },
+
+    finishAreaSelection(indices) {
+      if (!this.selectingArea) return;
+      this.selectingArea = false;
+      const completedBefore = this.sorter.completedSections;
+      const moved = this.sorter.autoSortArea(indices);
+      if (moved === 0) {
+        toast('В этом участке пока нечего разложить');
+        return;
+      }
+      this.board.syncState(this.sorter, indices);
+      this.sortView.update();
+      this.updateHUD();
+      Sound.plink(Math.min(6, moved));
+      if (this.sorter.completedSections > completedBefore) {
+        toast('Собрана часть мозаики: ' + this.sorter.completedSections +
+          ' / ' + this.sorter.sectionCount);
+      }
+      if (this.sorter.isComplete()) setTimeout(() => this.finish(), 420);
+      else if (this.sorter.completedSections === completedBefore) {
+        toast('Шарики участка заняли верные места');
+      }
+    },
+
+    expandTray() {
+      if (!this.level || this.busy || this.finished) return;
+      const capacity = this.sorter.increaseTrayCapacity();
+      this.sortView.update();
+      toast('Вместимость лотка: ' + capacity);
+    },
+
     restart() {
       if (!this.level) return;
       this.start(this.level.n, this.returnTo);
@@ -1372,6 +1440,7 @@
     $('#btn-settings').addEventListener('click', () => show('settings'));
 
     $('#btn-game-back').addEventListener('click', () => back('home'));
+    $('#btn-game-restart').addEventListener('click', () => game.restart());
     $('#btn-stages-back').addEventListener('click', () => back('home'));
     $('#btn-stage-back').addEventListener('click', () => back('stages'));
     $('#btn-settings-back').addEventListener('click', () => back('home'));

@@ -115,6 +115,7 @@
     const sb = b.parts.length * 2 + b.slots;
     return sa - sb;
   });
+  const REFERENCE_FIGURE = FIGURES.find((figure) => figure.id === 'gift-balloon');
 
   function pickFigure(n, stage, idx) {
     if (stage === 1) {

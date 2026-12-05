@@ -26,12 +26,9 @@
               <stop offset="0" stop-color="#8ef7d8"/><stop offset=".5" stop-color="#7aa8ff"/><stop offset="1" stop-color="#c79bff"/>
             </linearGradient>
           </defs>
-          <circle cx="23" cy="24" r="13" fill="#ff7d86"/>
-          <circle cx="42" cy="26" r="13" fill="#6ba6ff"/>
-          <circle cx="32" cy="43" r="13" fill="#52cfad"/>
-          <circle cx="19" cy="20" r="3" fill="#fff" opacity=".8"/>
-          <circle cx="38" cy="22" r="3" fill="#fff" opacity=".8"/>
-          <circle cx="28" cy="39" r="3" fill="#fff" opacity=".8"/>
+          <path d="M32 4 52 18 58 40 40 58 22 58 6 40 12 18Z" fill="url(#lg1)" opacity=".18"/>
+          <path d="M32 9 47 20 51 36 37 50 25 50 13 36 17 20Z" fill="none" stroke="url(#lg1)" stroke-width="2.5" stroke-linejoin="round"/>
+          <path d="M32 9 32 50M13 36 51 36M17 20 47 36M47 20 17 36" stroke="url(#lg1)" stroke-width="1.2" opacity=".55"/>
         </svg>
         <div class="logo-text">
           <h1>Кристаллы</h1>
@@ -81,11 +78,19 @@
       <div class="level-info">
         <div class="level-row">
           <span id="level-label">Уровень 1</span>
-          <span id="level-count" class="mono">0 / 0</span>
+          <span class="level-stats">
+            <span id="level-count" class="mono">0 / 0</span>
+            <span id="section-count">0 / 0 частей</span>
+          </span>
         </div>
         <div class="bar"><i id="bar-fill"></i></div>
       </div>
-      <button class="icon-btn" id="btn-sound" aria-label="Звук"></button>
+      <div class="game-actions">
+        <button class="icon-btn" id="btn-game-restart" aria-label="Начать уровень заново">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-sound" aria-label="Звук"></button>
+      </div>
     </header>
 
     <div class="board-wrap" id="board-wrap">
@@ -102,17 +107,17 @@
         <div class="tray-inner"><canvas id="tray" aria-label="Кристаллы в лотке"></canvas></div>
       </div>
       <div class="tools">
-        <button class="tool" data-tool="hint" aria-label="Подсказка">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4.9 1.1.9 1.8V16h5.2v-.3c0-.7.3-1.4.9-1.8A6 6 0 0 0 12 3Z"/></svg>
-          <span>Подсказка</span>
+        <button class="tool" data-tool="clear-tray" aria-label="Очистить лоток бесплатно">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M6 5l1 15h10l1-15M9 5V3h6v2M9 12l2 2 4-4"/></svg>
+          <span>Очистить лоток</span>
         </button>
         <button class="tool" data-tool="undo" aria-label="Отменить ход">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12h-2" transform="translate(0 -3)"/></svg>
           <span>Отменить</span>
         </button>
-        <button class="tool" data-tool="restart" aria-label="Заново">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5"/></svg>
-          <span>Заново</span>
+        <button class="tool" data-tool="expand-tray" aria-label="Увеличить лоток на 10 бесплатно">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h18l-1 11H4L3 9ZM7 9V5h10v4M12 12v5M9.5 14.5h5"/></svg>
+          <span>Лоток +10</span>
         </button>
       </div>
     </footer>
@@ -182,7 +187,7 @@
         <button class="switch" id="sw-vibe" role="switch" aria-checked="true"><i></i></button>
       </div>
       <div class="setting-row">
-        <div><strong>Подсветка цветов</strong><span>показывать, куда ложится выбранный цвет</span></div>
+        <div><strong>Подсветка цветов</strong><span>показывать цвет выбранных шариков</span></div>
         <button class="switch" id="sw-hint" role="switch" aria-checked="true"><i></i></button>
       </div>
 
@@ -193,7 +198,7 @@
       </div>
 
       <button class="danger-btn" id="btn-reset">Сбросить прогресс</button>
-      <div class="version">версия 3.3.0 · офлайн, без рекламы</div>
+      <div class="version">версия 3.5.0 · офлайн, без рекламы</div>
     </div>
   </section>
 
