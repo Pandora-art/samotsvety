@@ -2,6 +2,7 @@
 android/build/
 android/assets/
 *.apk
+!Kristally.apk
 *.idsig
 *.jks
 
