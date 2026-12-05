@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Сквозной тест: сортировка по цветам, победа и сохранение прогресса. */
+/* Сквозной тест: лоток, сборка картинки, победа и сохранение прогресса. */
 const { spawn } = require('child_process');
 const CHROME = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const CHROME_SANDBOX_ARGS = process.env.CHROME_NO_SANDBOX === '1' ? ['--no-sandbox'] : [];
@@ -45,16 +45,17 @@ async function main() {
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await send('Page.navigate', { url: URL_ }); await sleep(2200);
 
-  const info = await js('({total:__game.level.total, filled:__game.board.filledCount, sorted:__game.sorter.sortedTotal, screen:document.querySelector(".screen.active").id, colors:__game.level.colorCount})');
+  const info = await js('({total:__game.level.total, filled:__game.board.filledCount, sorted:__game.sorter.sortedTotal, tray:__game.sorter.trayTotal, screen:document.querySelector(".screen.active").id, colors:__game.level.colorCount})');
   check('уровень открылся', info.screen === 'screen-game', info.screen);
   check('фигура из бусин', info.total > 150, info.total + ' бусин');
   check('все бусины на месте', info.filled === info.total);
-  check('сортировка пуста', info.sorted === 0);
-  check('показаны цветовые секции', (await js('document.querySelectorAll("#sorter-grid .sort-color").length')) >= 3);
+  check('картинка ещё не собрана', info.sorted === 0);
+  check('лоток пуст', info.tray === 0);
+  check('показан лоток', (await js('document.querySelector("#sorter-grid") !== null')));
   check('в палитре 4+ цвета', info.colors >= 4, info.colors);
 
   async function firstCell() {
-    return js('(()=>{const g=__game;for(let i=0;i<g.level.total;i++){if(!g.board.filled[i])continue;const c=__M.findCluster(g.level,g.board.filled,i);if(c.length>2)return i}return -1})()');
+    return js('(()=>{const g=__game;for(let i=0;i<g.level.total;i++){if(!g.board.filled[i])continue;const c=__M.findCluster(g.level,g.board.filled,i,undefined,g.sorter.colors);if(c.length>2&&g.sorter.canCollect(c))return i}return -1})()');
   }
   async function cellXY(i) {
     return js(`(()=>{const b=__game.board,L=__game.level,c=L.cells[${i}],r=b.canvas.getBoundingClientRect();
@@ -67,8 +68,15 @@ async function main() {
   await tap(p0.x, p0.y); await sleep(320);
   const after = await js('__game.board.filledCount');
   check('тап снимает группу', after < before, 'снято ' + (before - after));
-  check('группа записана в сортировку', (await js('__game.sorter.sortedTotal')) > 0);
-  check('счётчик сортировки обновился', (await js('document.querySelector("#sort-count").textContent')).includes('/'));
+  check('группа попала в лоток или картинку', (await js('__game.sorter.sortedTotal + __game.sorter.trayTotal')) > 0);
+  check('счётчик лотка обновился', (await js('document.querySelector("#sort-count").textContent')).includes('шариков'));
+  check('порядок бусин в лотке сохранён', await js(`(()=> {
+    const shown = [...document.querySelectorAll('#sorter-grid .tray-marble')]
+      .map((bead) => bead.style.getPropertyValue('--sort-color'));
+    const expected = __game.sorter.tray.slice(0, __M.TRAY_VISIBLE_LIMIT)
+      .map((color) => __game.level.colors[color]);
+    return JSON.stringify(shown) === JSON.stringify(expected);
+  })()`));
 
   /* подсказка */
   await js('document.querySelector(\'[data-tool="hint"]\').click(); true'); await sleep(160);
@@ -83,7 +91,7 @@ async function main() {
     if (busy) { await sleep(90); continue; }
     const filled = await js('__game.board.filledCount');
     if (filled === 0) { await sleep(650); continue; }
-    const i = await js('(()=>{const g=__game;for(let i=0;i<g.level.total;i++){if(g.board.filled[i])return i}return -1})()');
+    const i = await js('(()=>{const g=__game;let best=-1,size=0;const seen=new Uint8Array(g.level.total);for(let i=0;i<g.level.total;i++){if(!g.board.filled[i]||seen[i])continue;const c=__M.findCluster(g.level,g.board.filled,i,undefined,g.sorter.colors);for(const j of c)seen[j]=1;if(c.length>size&&g.sorter.canCollect(c)){best=i;size=c.length}}return best})()');
     if (i < 0) { await sleep(100); continue; }
     const p = await cellXY(i);
     await tap(p.x, p.y); await sleep(210);

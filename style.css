@@ -259,7 +259,7 @@ svg { display: block; }
   100% { opacity: 0; transform: translate(-50%, -30px) scale(0.96); }
 }
 
-/* ------------------------- сортировка цветов ---------------------------- */
+/* ------------------------------ лоток ----------------------------------- */
 
 .sorter-area { display: flex; flex-direction: column; gap: 10px; }
 
@@ -274,7 +274,7 @@ svg { display: block; }
 .sorter-caption b { font-size: 12.5px; color: var(--ink-2); letter-spacing: 0.02em; }
 
 .sorter-board {
-  min-height: 84px;
+  min-height: 64px;
   padding: 10px 12px;
   border-radius: 20px;
   background: linear-gradient(180deg, #ffffff 0%, #f2f5fd 100%);
@@ -283,17 +283,25 @@ svg { display: block; }
 }
 .sorter-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px 12px;
+  grid-template-columns: repeat(25, minmax(0, 1fr));
+  grid-template-rows: repeat(2, 10px);
+  align-content: center;
+  gap: 3px;
+  min-height: 23px;
+  max-height: 23px;
+  overflow: hidden;
 }
-.sort-color { min-width: 0; }
-.sort-color-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 4px; }
-.sort-swatch { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--sort-color); box-shadow: 0 0 0 2px rgba(27, 35, 64, 0.08); }
-.sort-value { overflow: hidden; color: var(--muted); font-size: 10px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; text-overflow: ellipsis; }
-.sort-track { height: 5px; overflow: hidden; border-radius: 999px; background: rgba(27, 35, 64, 0.08); }
-.sort-track i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--sort-color); transition: width 0.2s ease; }
-.sort-color.complete .sort-value { color: var(--ink-2); }
-.sort-color.complete .sort-track i { box-shadow: 0 0 8px var(--sort-color); }
+.tray-marble {
+  display: block;
+  width: 100%;
+  height: 100%;
+  flex: none;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, rgba(255,255,255,0.95) 0%, var(--sort-color) 48%, var(--sort-color) 100%);
+  box-shadow: inset -1px -1px 2px rgba(24, 20, 45, 0.32), 0 1px 2px rgba(24, 20, 45, 0.24);
+}
+.tray-overflow { align-self: center; color: var(--muted); font-size: 10px; font-weight: 800; }
 
 /* ---------------------------- инструменты -------------------------------- */
 
@@ -488,13 +496,14 @@ svg { display: block; }
 /* --------------------------- адаптив ------------------------------------ */
 
 @media (min-height: 760px) {
-  .sorter-board { min-height: 92px; }
+  .sorter-board { min-height: 64px; }
   .tool { height: 70px; }
 }
 @media (max-height: 660px) {
   .home-body { gap: 10px; }
   #home-preview { height: 22vh; min-height: 120px; }
-  .sorter-board { min-height: 70px; padding: 7px 10px; }
+  .sorter-board { min-height: 56px; padding: 6px 10px; }
+  .sorter-grid { min-height: 23px; max-height: 23px; }
   .tool { height: 58px; }
   .tool span { font-size: 11px; }
 }

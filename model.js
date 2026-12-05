@@ -1,6 +1,5 @@
 /* ==========================================================================
-   САМОЦВЕТЫ — чистые правила игры (без DOM)
-   Один и тот же код используют приложение и симулятор.
+   КРИСТАЛЛЫ — чистые правила игры (без DOM)
    ========================================================================== */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -9,15 +8,31 @@
   'use strict';
 
   const CLUSTER_MAX = 24;
+  const TRAY_VISIBLE_LIMIT = 50;
 
-  /**
-   * Связная группа бусин одного цвета от точки start.
-   * present — Uint8Array: 1, если бусина ещё в фигуре.
-   */
-  function findCluster(level, present, start, maxSize) {
+  function makeMarbleColors(level) {
+    const colors = [];
+    for (let color = 0; color < level.counts.length; color++) {
+      for (let count = 0; count < level.counts[color]; count++) colors.push(color);
+    }
+
+    let seed = (((level.n || 1) * 2654435761) ^ (level.total * 2246822519)) >>> 0;
+    const random = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    for (let i = colors.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [colors[i], colors[j]] = [colors[j], colors[i]];
+    }
+    return Uint8Array.from(colors);
+  }
+
+  function findCluster(level, present, start, maxSize, colors) {
     if (!level || start < 0 || start >= level.total || !present[start]) return [];
     const cap = maxSize || CLUSTER_MAX;
-    const v = level.cells[start].v;
+    const colorAt = colors || level.cells.map((cell) => cell.v);
+    const color = colorAt[start];
     const seen = new Uint8Array(level.total);
     const out = [start];
     const queue = [start];
@@ -28,8 +43,7 @@
       const nb = level.neighbors[i];
       for (let k = 0; k < nb.length; k++) {
         const j = nb[k];
-        if (seen[j] || !present[j]) continue;
-        if (level.cells[j].v !== v) continue;
+        if (seen[j] || !present[j] || colorAt[j] !== color) continue;
         seen[j] = 1;
         out.push(j);
         queue.push(j);
@@ -39,35 +53,91 @@
     return out;
   }
 
-  class ColorSorter {
+  class MarbleSortState {
     constructor(level) {
+      this.level = level;
       this.targets = level.counts.slice();
       this.sorted = this.targets.map(() => 0);
       this.total = this.targets.reduce((sum, count) => sum + count, 0);
       this.sortedTotal = 0;
+      this.colors = makeMarbleColors(level);
+      this.sourcePresent = new Uint8Array(level.total).fill(1);
+      this.sortedPresent = new Uint8Array(level.total);
+      this.sourceRemaining = level.total;
+      this.tray = [];
+      this.trayTotal = 0;
     }
 
-    sort(cells, level) {
-      if (!Array.isArray(cells) || cells.length === 0) return false;
-      const first = level.cells[cells[0]];
-      if (!first) return false;
-      const color = first.v;
-      if (this.targets[color] === undefined || this.sorted[color] + cells.length > this.targets[color]) return false;
+    canCollect(cells) {
+      if (!Array.isArray(cells) || cells.length === 0 || cells.length > CLUSTER_MAX) return false;
+      const firstIndex = cells[0];
+      if (!Number.isInteger(firstIndex) || firstIndex < 0 || firstIndex >= this.level.total ||
+          !this.sourcePresent[firstIndex]) return false;
+      const color = this.colors[firstIndex];
       const unique = new Set();
       for (const index of cells) {
-        const cell = level.cells[index];
-        if (!cell || cell.v !== color || unique.has(index)) return false;
+        if (!Number.isInteger(index) || index < 0 || index >= this.level.total ||
+            !this.sourcePresent[index] || this.colors[index] !== color || unique.has(index)) return false;
         unique.add(index);
       }
-      this.sorted[color] += cells.length;
-      this.sortedTotal += cells.length;
+      const connected = new Set([firstIndex]);
+      const pending = [firstIndex];
+      for (let head = 0; head < pending.length; head++) {
+        for (const neighbor of this.level.neighbors[pending[head]]) {
+          if (unique.has(neighbor) && !connected.has(neighbor)) {
+            connected.add(neighbor);
+            pending.push(neighbor);
+          }
+        }
+      }
+      return connected.size === unique.size;
+    }
+
+    collect(cells) {
+      if (!this.canCollect(cells)) return false;
+      const color = this.colors[cells[0]];
+      for (const index of cells) {
+        this.sourcePresent[index] = 0;
+        this.sourceRemaining--;
+      }
+      for (const index of cells) this.tray.push(color);
+      this.trayTotal = this.tray.length;
+      this.sortIntoOpenSlots();
       return true;
     }
 
-    isComplete() { return this.sortedTotal === this.total; }
+    sortIntoOpenSlots() {
+      const openSlots = this.targets.map(() => []);
+      for (let i = 0; i < this.level.total; i++) {
+        if (!this.sourcePresent[i] && !this.sortedPresent[i]) {
+          openSlots[this.level.cells[i].v].push(i);
+        }
+      }
+
+      const filledByColor = new Uint32Array(this.targets.length);
+      const remaining = [];
+      for (const color of this.tray) {
+        const slots = openSlots[color];
+        const nextSlot = filledByColor[color];
+        if (nextSlot >= slots.length) {
+          remaining.push(color);
+          continue;
+        }
+        this.sortedPresent[slots[nextSlot]] = 1;
+        filledByColor[color]++;
+        this.sorted[color]++;
+        this.sortedTotal++;
+      }
+      this.tray = remaining;
+      this.trayTotal = remaining.length;
+    }
+
+    isComplete() {
+      return this.sourceRemaining === 0 && this.trayTotal === 0 && this.sortedTotal === this.total;
+    }
   }
 
   return {
-    CLUSTER_MAX, findCluster, ColorSorter
+    CLUSTER_MAX, TRAY_VISIBLE_LIMIT, makeMarbleColors, findCluster, MarbleSortState
   };
 });

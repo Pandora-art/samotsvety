@@ -209,12 +209,15 @@
       return { x: e.clientX - r.left, y: e.clientY - r.top };
     }
 
-    setLevel(level) {
+    setLevel(level, state) {
       this.level = level;
-      this.filled = new Uint8Array(level.total).fill(1);
+      this.state = state;
+      this.filled = state.sourcePresent;
+      this.sortedPresent = state.sortedPresent;
+      this.colors = state.colors;
       this.animAt = new Float64Array(level.total);
       this.remaining = level.counts.slice();
-      this.filledCount = level.total;
+      this.filledCount = state.sourceRemaining;
       this.particles.length = 0;
       this.fly.length = 0;
       this.sel = null;
@@ -260,7 +263,6 @@
       const s = this.scale, cx = this.cx, cy = this.cy;
       const p = new Path2D();
       for (const e of edges) {
-        if (!this.filled || (!this.filled[e.a] && !(e.b >= 0 && this.filled[e.b]))) continue;
         const px = cx + e.x * s, py = cy + e.y * s;
         const nx = Math.cos(e.ang), ny = Math.sin(e.ang);
         const ex = -ny, ey = nx;
@@ -418,14 +420,33 @@
       const hintOn = this.hintOn && this.hintCells && now < this.hintUntil;
       const hintSet = hintOn ? new Set(this.hintCells) : null;
 
-      /* бусины */
+      for (let i = 0; i < L.total; i++) {
+        if (this.filled[i] || this.sortedPresent[i]) continue;
+        const c = L.cells[i];
+        const px = this.cx + c.x * this.scale;
+        const py = this.cy + c.y * this.scale;
+        gemPath(ctx, px, py, R * 0.82, 0.22 + (i % 3) * (Math.PI / 3));
+        ctx.fillStyle = shade(L.colors[c.v], -0.18);
+        ctx.fill();
+      }
+
+      for (let i = 0; i < L.total; i++) {
+        if (!this.sortedPresent[i]) continue;
+        const c = L.cells[i];
+        const px = this.cx + c.x * this.scale;
+        const py = this.cy + c.y * this.scale;
+        const sp = this.sprite(L.colors[c.v], c.tone, false, i % 3);
+        ctx.drawImage(sp.cv, px - sp.size / 2, py - sp.size / 2, sp.size, sp.size);
+      }
+
+      /* неотсортированные шарики */
       for (let i = 0; i < L.total; i++) {
         if (!this.filled[i]) continue;
         const c = L.cells[i];
         const px = this.cx + c.x * this.scale;
         const py = this.cy + c.y * this.scale;
         const t = clamp((now - this.animAt[i]) / 240, 0, 1);
-        const sp = this.sprite(L.colors[c.v], c.tone, false, i % 3);
+        const sp = this.sprite(L.colors[this.colors[i]], c.tone, false, i % 3);
         const k = 0.86 + 0.14 * easeOutBack(t);
         const sz = sp.size * k;
         ctx.drawImage(sp.cv, px - sz / 2, py - sz / 2, sz, sz);
@@ -561,18 +582,20 @@
       for (const i of cells) this.animAt[i] = performance.now();
     }
 
-    removeCluster(cells) {
+    removeCluster(cells, state) {
       for (const i of cells) {
         if (!this.filled[i]) continue;
-        this.filled[i] = 0;
-        this.filledCount--;
-        this.remaining[this.level.cells[i].v]--;
-        this.flyOut(i, this.level.colors[this.level.cells[i].v]);
+        const color = this.level.colors[this.colors[i]];
+        this.flyOut(i, color);
         this.spawn(this.cx + this.level.cells[i].x * this.scale,
-          this.cy + this.level.cells[i].y * this.scale,
-          this.level.colors[this.level.cells[i].v], 3, 0.8);
+          this.cy + this.level.cells[i].y * this.scale, color, 3, 0.8);
       }
       this.sel = null;
+      this.state = state;
+      this.filled = state.sourcePresent;
+      this.sortedPresent = state.sortedPresent;
+      this.colors = state.colors;
+      this.filledCount = state.sourceRemaining;
       this.pathPart = this.edgePath(this.level.edgesPart);
       this.pathFacet = this.edgePath(this.level.edgesFacet);
     }
@@ -635,7 +658,7 @@
     }
   }
 
-  /* ------------------------ прогресс сортировки ------------------------- */
+  /* ------------------------------ лоток --------------------------------- */
 
   class SortView {
     constructor(grid, count) {
@@ -649,32 +672,29 @@
       this.sorter = sorter;
       this.level = level;
       this.grid.replaceChildren();
-      this.cells = [];
-      for (let v = 0; v < sorter.targets.length; v++) {
-        const target = sorter.targets[v];
-        if (!target) continue;
-        const item = document.createElement('div');
-        item.className = 'sort-color';
-        item.style.setProperty('--sort-color', level.colors[v]);
-        item.innerHTML = '<div class="sort-color-head"><i class="sort-swatch"></i><b class="sort-value"></b></div><div class="sort-track"><i></i></div>';
-        this.grid.appendChild(item);
-        this.cells[v] = item;
-      }
       this.update();
     }
 
     update() {
       if (!this.sorter) return;
-      this.count.textContent = this.sorter.sortedTotal + ' / ' + this.sorter.total;
-      for (let v = 0; v < this.cells.length; v++) {
-        const item = this.cells[v];
-        if (!item) continue;
-        const sorted = this.sorter.sorted[v];
-        const target = this.sorter.targets[v];
-        item.querySelector('.sort-value').textContent = sorted + ' / ' + target;
-        item.querySelector('.sort-track i').style.width = (sorted / target * 100) + '%';
-        item.classList.toggle('complete', sorted === target);
+      this.count.textContent = this.sorter.trayTotal + ' шариков';
+      this.grid.replaceChildren();
+      const hasOverflow = this.sorter.trayTotal > M.TRAY_VISIBLE_LIMIT;
+      const shown = hasOverflow ? M.TRAY_VISIBLE_LIMIT - 1 : M.TRAY_VISIBLE_LIMIT;
+      for (const color of this.sorter.tray.slice(0, shown)) {
+        const bead = document.createElement('i');
+        bead.className = 'tray-marble';
+        bead.style.setProperty('--sort-color', this.level.colors[color]);
+        bead.setAttribute('aria-hidden', 'true');
+        this.grid.appendChild(bead);
       }
+      if (hasOverflow) {
+        const more = document.createElement('span');
+        more.className = 'tray-overflow';
+        more.textContent = '+' + (this.sorter.trayTotal - shown);
+        this.grid.appendChild(more);
+      }
+      this.grid.setAttribute('aria-label', 'Шариков в лотке: ' + this.sorter.trayTotal);
     }
   }
 
@@ -703,9 +723,9 @@
       this.hintsUsed = 0;
       this.busy = false;
       this.finished = false;
-      this.sorter = new M.ColorSorter(this.level);
+      this.sorter = new M.MarbleSortState(this.level);
       this.board.hintOn = !!S.hints;
-      this.board.setLevel(this.level);
+      this.board.setLevel(this.level, this.sorter);
       this.sortView.setSorter(this.sorter, this.level);
       this.updateHUD();
       $('#level-label').textContent = 'Уровень ' + n;
@@ -722,10 +742,10 @@
       const L = this.level;
       const cell = L.cells[i];
       if (!cell || !this.board.filled[i]) return;
-      const cluster = M.findCluster(L, this.board.filled, i);
+      const cluster = M.findCluster(L, this.board.filled, i, undefined, this.sorter.colors);
       if (!cluster.length) return;
-      if (!this.sorter.sort(cluster, L)) {
-        toast('Не удалось отсортировать эту группу');
+      if (!this.sorter.canCollect(cluster)) {
+        toast('В лотке нет места для этой группы');
         return;
       }
       this.busy = true;
@@ -734,11 +754,17 @@
       vibe(6);
       setTimeout(() => {
         if (!this.level) return;
-        this.board.removeCluster(cluster);
+        this.board.removeCluster(cluster, this.sorter);
+        if (!this.sorter.collect(cluster)) {
+          toast('Не удалось загрузить группу в лоток');
+          this.busy = false;
+          return;
+        }
+        this.board.filledCount = this.sorter.sourceRemaining;
         this.sortView.update();
         this.busy = false;
         this.updateHUD();
-        if (this.board.filledCount === 0) {
+        if (this.sorter.isComplete()) {
           setTimeout(() => this.finish(), 420);
         }
       }, 150);
@@ -767,23 +793,23 @@
       const seen = new Uint8Array(this.level.total);
       for (let i = 0; i < this.level.total; i++) {
         if (!this.board.filled[i] || seen[i]) continue;
-        const cl = M.findCluster(this.level, this.board.filled, i);
+        const cl = M.findCluster(this.level, this.board.filled, i, undefined, this.sorter.colors);
         for (const j of cl) seen[j] = 1;
-        if (!best || cl.length > best.length) best = cl;
+        if (this.sorter.canCollect(cl) && (!best || cl.length > best.length)) best = cl;
       }
       if (!best) return;
       this.hintsUsed++;
       this.board.hint(best, 2600);
       Sound.tap();
-      toast('Соберите группу одного цвета');
+      toast('Переместите группу в лоток');
     },
 
     restart() {
       if (!this.level) return;
       this.busy = false;
       this.finished = false;
-      this.sorter = new M.ColorSorter(this.level);
-      this.board.setLevel(this.level);
+      this.sorter = new M.MarbleSortState(this.level);
+      this.board.setLevel(this.level, this.sorter);
       this.sortView.setSorter(this.sorter, this.level);
       this.hintsUsed = 0;
       this.updateHUD();
@@ -811,7 +837,7 @@
       vibe(18);
       drawThumb($('#win-art'), this.level, { pad: 6 });
       $('#win-title').textContent = 'Уровень собран!';
-      $('#win-sub').textContent = 'Уровень ' + n + ' · ' + this.level.figureTitle + ' · все цвета отсортированы';
+      $('#win-sub').textContent = 'Уровень ' + n + ' · ' + this.level.figureTitle + ' · картинка собрана';
       const starEls = $$('#win-stars i');
       starEls.forEach((el) => el.classList.remove('on'));
       openModal('modal-win');
@@ -1103,8 +1129,8 @@
           let i = -1;
           for (let k = 0; k < b.filled.length; k++) {
             if (!b.filled[k]) continue;
-            const cl = M.findCluster(L, b.filled, k);
-            if (cl.length) { i = k; break; }
+            const cl = M.findCluster(L, b.filled, k, undefined, game.sorter.colors);
+            if (cl.length && game.sorter.canCollect(cl)) { i = k; break; }
           }
           if (i < 0) {
             document.title = 'AUTO stuck: unsorted=' + (game.sorter.total - game.sorter.sortedTotal);

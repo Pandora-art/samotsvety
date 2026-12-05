@@ -2,6 +2,7 @@ const assert = require('assert');
 const M = require('../model.js');
 
 const level = {
+  n: 1,
   total: 4,
   counts: [2, 2],
   cells: [{ v: 0 }, { v: 0 }, { v: 1 }, { v: 1 }],
@@ -11,18 +12,26 @@ const level = {
 const present = new Uint8Array([1, 1, 1, 1]);
 assert.deepStrictEqual(M.findCluster(level, present, 0), [0, 1]);
 assert.deepStrictEqual(M.findCluster(level, present, 0, 1), [0]);
+assert.deepStrictEqual(M.findCluster(level, present, 0, undefined, [1, 1, 0, 0]), [0, 1]);
 
-const sorter = new M.ColorSorter(level);
-assert.strictEqual(sorter.sort([], level), false);
-assert.strictEqual(sorter.sort([0, 2], level), false);
-assert.strictEqual(sorter.sort([0, 0], level), false);
-assert.deepStrictEqual(sorter.sorted, [0, 0]);
-assert.strictEqual(sorter.sort([0, 1], level), true);
-assert.strictEqual(sorter.isComplete(), false);
-assert.strictEqual(sorter.sort([0], level), false);
-assert.deepStrictEqual(sorter.sorted, [2, 0]);
-assert.strictEqual(sorter.sort([2, 3], level), true);
-assert.strictEqual(sorter.sortedTotal, 4);
-assert.strictEqual(sorter.isComplete(), true);
+const state = new M.MarbleSortState(level);
+state.colors = Uint8Array.from([1, 1, 0, 0]);
+assert.strictEqual(state.isComplete(), false);
+assert.strictEqual(state.canCollect([]), false);
+assert.strictEqual(state.canCollect([0, 2]), false);
+assert.strictEqual(state.canCollect([0, 0]), false);
+assert.strictEqual(state.collect([0, 1]), true);
+assert.deepStrictEqual(state.tray, [1, 1]);
+assert.strictEqual(state.sortedTotal, 0);
+assert.strictEqual(state.collect([2, 3]), true);
+assert.deepStrictEqual(state.tray, []);
+assert.strictEqual(state.sortedTotal, 4);
+assert.deepStrictEqual(Array.from(state.sortedPresent), [1, 1, 1, 1]);
+assert.strictEqual(state.isComplete(), true);
 
-console.log('Проверки правил сортировки пройдены.');
+const colors1 = M.makeMarbleColors(level);
+const colors2 = M.makeMarbleColors(level);
+assert.deepStrictEqual(Array.from(colors1), Array.from(colors2));
+assert.deepStrictEqual(Array.from(colors1).sort(), [0, 0, 1, 1]);
+
+console.log('Проверки правил лотка и сортировки пройдены.');
