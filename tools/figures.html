@@ -1,0 +1,45 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+ html,body{margin:0;background:#0b0820;color:#f2eeff;font-family:-apple-system,system-ui;padding:20px}
+ h1{font-size:22px;margin:0 0 14px}
+ .grid{display:grid;grid-template-columns:repeat(6,1fr);gap:14px}
+ .card{background:#151030;border:1px solid rgba(255,255,255,.08);border-radius:18px;padding:8px;text-align:center}
+ canvas{width:100%;aspect-ratio:1;display:block;border-radius:12px;background:#0e0a22}
+ .t{font-size:12px;margin-top:6px;color:#c9c3e8}
+ .n{font-size:10px;color:#7a7498}
+</style></head><body>
+<h1>Фигуры</h1><div class="grid" id="g"></div>
+<script src="../figures.js"></script>
+<script src="../engine.js"></script>
+<script>
+const E = window.SamotsvetyEngine;
+const PAL = ['#ff6b6b','#ffd166','#4ecdc4','#5b8def','#c084fc','#f8f5ff'];
+const g = document.getElementById('g');
+for (const fig of E.FIGURES) {
+  const d = E.buildFigure(fig, 20);
+  const card = document.createElement('div');
+  card.className = 'card';
+  const cv = document.createElement('canvas');
+  cv.width = 440; cv.height = 440;
+  card.appendChild(cv);
+  const t = document.createElement('div'); t.className='t'; t.textContent = fig.title;
+  const n = document.createElement('div'); n.className='n'; n.textContent = d.cells.length + ' бусин';
+  card.appendChild(t); card.appendChild(n);
+  g.appendChild(card);
+  const x = cv.getContext('2d');
+  x.fillStyle = '#0e0a22'; x.fillRect(0,0,440,440);
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for (const c of d.cells){x0=Math.min(x0,c.x);x1=Math.max(x1,c.x);y0=Math.min(y0,c.y);y1=Math.max(y1,c.y);}
+  const span=Math.max(x1-x0,y1-y0), s=400/span;
+  const cx=220-((x0+x1)/2)*s, cy=220-((y0+y1)/2)*s;
+  const r=d.beadUnit*s*0.93;
+  for (const c of d.cells){
+    const px=cx+c.x*s, py=cy+c.y*s;
+    x.beginPath();
+    for(let i=0;i<6;i++){const a=(-90+60*i)*Math.PI/180;const vx=px+Math.cos(a)*r, vy=py+Math.sin(a)*r; i?x.lineTo(vx,vy):x.moveTo(vx,vy);}
+    x.closePath();
+    x.fillStyle = PAL[fig.parts[c.part].slot % PAL.length];
+    x.fill();
+    x.strokeStyle='rgba(8,5,20,.55)'; x.lineWidth=2.5; x.stroke();
+  }
+}
+</script></body></html>

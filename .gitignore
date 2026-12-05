@@ -1,0 +1,17 @@
+# сборка Android
+android/build/
+android/assets/
+*.apk
+*.idsig
+*.jks
+
+# снимки и мусор
+tools/*.png
+!tools/icon-full.png
+!tools/icon-fg.png
+.DS_Store
+node_modules/
+.cache/
+
+# собранные приложения
+mac/*.app

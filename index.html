@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#e9edf8">
+<title>Кристаллы</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="aurora" aria-hidden="true">
+  <i class="a1"></i><i class="a2"></i><i class="a3"></i>
+</div>
+<div class="grain" aria-hidden="true"></div>
+
+<div id="app">
+
+  <!-- ===================== ГЛАВНАЯ ===================== -->
+  <section class="screen active" id="screen-home">
+    <div class="home-top">
+      <div class="logo">
+        <svg viewBox="0 0 64 64" class="logo-mark" aria-hidden="true">
+          <defs>
+            <linearGradient id="lg1" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#8ef7d8"/><stop offset=".5" stop-color="#7aa8ff"/><stop offset="1" stop-color="#c79bff"/>
+            </linearGradient>
+          </defs>
+          <path d="M32 4 52 18 58 40 40 58 22 58 6 40 12 18Z" fill="url(#lg1)" opacity=".18"/>
+          <path d="M32 9 47 20 51 36 37 50 25 50 13 36 17 20Z" fill="none" stroke="url(#lg1)" stroke-width="2.5" stroke-linejoin="round"/>
+          <path d="M32 9 32 50M13 36 51 36M17 20 47 36M47 20 17 36" stroke="url(#lg1)" stroke-width="1.2" opacity=".55"/>
+        </svg>
+        <div class="logo-text">
+          <h1>Кристаллы</h1>
+          <p>сортировка кристаллов</p>
+        </div>
+      </div>
+      <button class="icon-btn" id="btn-settings" aria-label="Настройки"></button>
+    </div>
+
+    <div class="home-body">
+      <button class="continue-card" id="btn-continue">
+        <canvas id="home-preview" width="300" height="230"></canvas>
+        <div class="continue-info">
+          <span class="eyebrow" id="home-stage">Этап 1 из 300</span>
+          <strong id="home-level">Уровень 1</strong>
+          <span class="sub" id="home-progress">0 из 2400 пройдено</span>
+        </div>
+        <div class="play-pill">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+          <span>Играть</span>
+        </div>
+      </button>
+
+      <div class="home-actions">
+        <button class="tile-btn" id="btn-stages">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+          <span>Все уровни</span>
+        </button>
+        <button class="tile-btn" id="btn-random">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l9 10h4M4 17h3l3-3.4M16 7h4M17 4l3 3-3 3M17 14l3 3-3 3"/></svg>
+          <span>Случайный</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="home-foot">
+      <span>2400 уровней</span><i></i><span>без рекламы</span><i></i><span>без энергии</span>
+    </div>
+  </section>
+
+  <!-- ===================== ИГРА ===================== -->
+  <section class="screen" id="screen-game">
+    <header class="game-top">
+      <button class="icon-btn" id="btn-game-back" aria-label="Назад">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5 8 12l6.5 7"/></svg>
+      </button>
+      <div class="level-info">
+        <div class="level-row">
+          <span id="level-label">Уровень 1</span>
+          <span id="level-count" class="mono">0 / 0</span>
+        </div>
+        <div class="bar"><i id="bar-fill"></i></div>
+      </div>
+      <button class="icon-btn" id="btn-sound" aria-label="Звук"></button>
+    </header>
+
+    <div class="board-wrap" id="board-wrap">
+      <canvas id="board"></canvas>
+      <div class="combo" id="combo"></div>
+    </div>
+
+    <footer class="bag-area">
+      <div class="bag-caption">
+        <span><i class="bag-dot"></i> ЛОТОК</span>
+        <b id="bag-count">0 / 50</b>
+      </div>
+      <button class="bag-bin" id="bag-bin" aria-label="Забрать из лотка">
+        <canvas id="bag"></canvas>
+        <span class="bag-full" id="bag-full">СОБРАТЬ</span>
+      </button>
+      <div class="tools">
+        <button class="tool" data-tool="hint" aria-label="Подсказка">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4.9 1.1.9 1.8V16h5.2v-.3c0-.7.3-1.4.9-1.8A6 6 0 0 0 12 3Z"/></svg>
+          <span>Подсказка</span>
+        </button>
+        <button class="tool tool-main" data-tool="collect" aria-label="Забрать из лотка">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10l2.5 6.5V20H4.5V10.5L7 4Z"/><path d="M8.5 4c0 3 1.5 4.5 3.5 4.5S15.5 7 15.5 4"/><path d="M8 13h8"/></svg>
+          <span>Забрать</span>
+        </button>
+        <button class="tool" data-tool="restart" aria-label="Заново">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5"/></svg>
+          <span>Заново</span>
+        </button>
+      </div>
+    </footer>
+  </section>
+
+  <!-- ===================== ВСЕ УРОВНИ ===================== -->
+  <section class="screen" id="screen-stages">
+    <header class="sub-top">
+      <button class="icon-btn" id="btn-stages-back" aria-label="Назад">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5 8 12l6.5 7"/></svg>
+      </button>
+      <div class="sub-title">
+        <h2>Все уровни</h2>
+        <p id="stages-progress">0 из 2400</p>
+      </div>
+      <button class="icon-btn" id="btn-stage-search" aria-label="Перейти к уровню">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+      </button>
+    </header>
+    <div class="stages-scroll" id="stages-scroll">
+      <div class="stages-grid" id="stages-grid"></div>
+      <div class="list-end">Это все 300 этапов. Дальше — только кристаллы.</div>
+    </div>
+  </section>
+
+  <!-- ===================== ЭТАП ===================== -->
+  <section class="screen" id="screen-stage">
+    <header class="sub-top">
+      <button class="icon-btn" id="btn-stage-back" aria-label="Назад">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5 8 12l6.5 7"/></svg>
+      </button>
+      <div class="sub-title">
+        <h2 id="stage-title">Этап 1</h2>
+        <p id="stage-sub">0 из 8 пройдено</p>
+      </div>
+      <div class="stage-nav">
+        <button class="icon-btn small" id="btn-stage-prev" aria-label="Предыдущий этап">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5 8 12l6.5 7"/></svg>
+        </button>
+        <button class="icon-btn small" id="btn-stage-next" aria-label="Следующий этап">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5 16 12l-6.5 7"/></svg>
+        </button>
+      </div>
+    </header>
+    <div class="stage-scroll">
+      <div class="stage-grid" id="stage-grid"></div>
+    </div>
+  </section>
+
+  <!-- ===================== НАСТРОЙКИ ===================== -->
+  <section class="screen" id="screen-settings">
+    <header class="sub-top">
+      <button class="icon-btn" id="btn-settings-back" aria-label="Назад">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5 8 12l6.5 7"/></svg>
+      </button>
+      <div class="sub-title"><h2>Настройки</h2><p>всё честно</p></div>
+      <span class="icon-btn ghost"></span>
+    </header>
+    <div class="settings-body">
+      <div class="setting-row">
+        <div><strong>Звук</strong><span>тихие кристальные переливы</span></div>
+        <button class="switch" id="sw-sound" role="switch" aria-checked="true"><i></i></button>
+      </div>
+      <div class="setting-row">
+        <div><strong>Вибрация</strong><span>лёгкий отклик при заполнении</span></div>
+        <button class="switch" id="sw-vibe" role="switch" aria-checked="true"><i></i></button>
+      </div>
+      <div class="setting-row">
+        <div><strong>Подсветка цветов</strong><span>показывать, куда ложится выбранный цвет</span></div>
+        <button class="switch" id="sw-hint" role="switch" aria-checked="true"><i></i></button>
+      </div>
+
+      <div class="about-card">
+        <strong>Кристаллы</strong>
+        <p>2400 уровней. Тапайте по группе кристаллов одного цвета — она уезжает в лоток и сортируется. Ни рекламы, ни энергии, ни таймеров.</p>
+        <p class="dim">Уровни генерируются математически: каждый уникален и всегда доступен заново.</p>
+      </div>
+
+      <button class="danger-btn" id="btn-reset">Сбросить прогресс</button>
+      <div class="version">версия 3.0 · офлайн, без рекламы</div>
+    </div>
+  </section>
+
+  <!-- ===================== ПРЕВЬЮ КАРТИНКИ ===================== -->
+  <div class="modal" id="modal-preview" aria-hidden="true">
+    <div class="modal-card">
+      <h3 id="preview-title">Так выглядит уровень</h3>
+      <canvas id="preview-canvas" width="320" height="320"></canvas>
+      <p id="preview-sub">Так уровень выглядит целиком.</p>
+      <button class="primary-btn" id="btn-preview-close">Понятно</button>
+    </div>
+  </div>
+
+  <!-- ===================== ПОБЕДА ===================== -->
+  <div class="modal" id="modal-win" aria-hidden="true">
+    <div class="modal-card win-card">
+      <div class="win-glow"></div>
+      <canvas id="win-art"></canvas>
+      <div class="stars" id="win-stars"><i>★</i><i>★</i><i>★</i></div>
+      <h3 id="win-title">Уровень пройден</h3>
+      <p id="win-sub">Все кристаллы разложены по цветам.</p>
+      <div class="win-actions">
+        <button class="primary-btn" id="btn-next">Дальше</button>
+        <button class="ghost-btn" id="btn-to-map">К этапам</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== ПЕРЕЙТИ К УРОВНЮ ===================== -->
+  <div class="modal" id="modal-jump" aria-hidden="true">
+    <div class="modal-card">
+      <h3>Перейти к уровню</h3>
+      <p>От 1 до 2400. Все уровни открыты.</p>
+      <input id="jump-input" type="number" min="1" max="2400" inputmode="numeric" placeholder="например, 512">
+      <div class="win-actions">
+        <button class="primary-btn" id="btn-jump-go">Перейти</button>
+        <button class="ghost-btn" id="btn-jump-cancel">Отмена</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<script src="figures.js"></script>
+<script src="engine.js"></script>
+<script src="model.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

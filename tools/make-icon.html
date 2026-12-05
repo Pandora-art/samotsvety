@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; width: 512px; height: 512px; overflow: hidden; background: transparent; }
+  canvas { display: block; width: 512px; height: 512px; }
+</style>
+</head>
+<body>
+<canvas id="c" width="512" height="512"></canvas>
+<script src="../figures.js"></script>
+<script src="../engine.js"></script>
+<script>
+(function () {
+  const E = window.SamotsvetyEngine;
+  const cv = document.getElementById('c');
+  const ctx = cv.getContext('2d');
+  const S = 512;
+  const FG = location.search.indexOf('fg') >= 0;
+
+  /* фон */
+  if (!FG) {
+  const bg = ctx.createLinearGradient(0, 0, S, S);
+  bg.addColorStop(0, '#4a74e2');
+  bg.addColorStop(0.55, '#3f5fd0');
+  bg.addColorStop(1, '#7a3fd0');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, S, S);
+
+  const glow = ctx.createRadialGradient(S * 0.38, S * 0.3, 10, S * 0.5, S * 0.5, S * 0.7);
+  glow.addColorStop(0, 'rgba(255,255,255,0.28)');
+  glow.addColorStop(0.6, 'rgba(255,255,255,0.05)');
+  glow.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, S, S);
+  }
+
+  const L = E.getLevel(32); /* лисёнок */
+
+  let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+  for (const c of L.cells) {
+    minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x);
+    minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y);
+  }
+  const bw = maxX - minX, bh = maxY - minY;
+  const u = L.beadUnit;
+  const pad = FG ? 122 : 78;
+  const k = Math.min((S - pad * 2) / (bw + 2 * u), (S - pad * 2) / (bh + 2 * u));
+  const cx = S / 2 - ((minX + maxX) / 2) * k;
+  const cy = S / 2 - ((minY + maxY) / 2) * k;
+  const R = u * k;
+
+  function hexPath(rot, px, py, r) {
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = rot + (i * Math.PI) / 3;
+      const x = px + Math.cos(a) * r, y = py + Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  }
+
+  function shade(hexc, amt) {
+    const r = parseInt(hexc.slice(1, 3), 16), g = parseInt(hexc.slice(3, 5), 16), b = parseInt(hexc.slice(5, 7), 16);
+    const f = (v) => Math.round(amt > 0 ? v + (255 - v) * amt : v * (1 + amt));
+    return 'rgb(' + f(r) + ',' + f(g) + ',' + f(b) + ')';
+  }
+
+  for (const c of L.cells) {
+    const px = cx + c.x * k, py = cy + c.y * k;
+    const rot = 0.22 + ((c.gq * 7 + c.gr * 3) % 3) * (Math.PI / 3);
+    const color = L.colors[c.v];
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(12,16,44,0.5)';
+    ctx.shadowBlur = R * 0.4;
+    ctx.shadowOffsetY = R * 0.16;
+    hexPath(rot, px, py, R * 0.96);
+    ctx.fillStyle = shade(color, -0.2);
+    ctx.fill();
+    ctx.restore();
+
+    const g = ctx.createRadialGradient(px - R * 0.2, py - R * 0.24, R * 0.06, px, py, R * 1.05);
+    g.addColorStop(0, shade(color, 0.45));
+    g.addColorStop(0.5, color);
+    g.addColorStop(1, shade(color, -0.5));
+    hexPath(rot, px, py, R * 0.96);
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    /* table-грань и блик */
+    ctx.save();
+    hexPath(rot, px, py, R * 0.96);
+    ctx.clip();
+    hexPath(rot, px - R * 0.1, py - R * 0.12, R * 0.48);
+    const tg = ctx.createLinearGradient(px - R, py - R, px + R, py + R);
+    tg.addColorStop(0, 'rgba(255,255,255,0.78)');
+    tg.addColorStop(0.5, 'rgba(255,255,255,0.2)');
+    tg.addColorStop(1, 'rgba(255,255,255,0.02)');
+    ctx.fillStyle = tg;
+    ctx.fill();
+    ctx.beginPath();
+    const ba = rot + 0.4, tr = R * 0.48;
+    ctx.moveTo(px + Math.cos(ba) * tr * 0.68, py + Math.sin(ba) * tr * 0.68);
+    ctx.lineTo(px + Math.cos(ba + 1.9) * tr * 0.6, py + Math.sin(ba + 1.9) * tr * 0.6);
+    ctx.lineTo(px + Math.cos(ba + 3.4) * tr * 0.5, py + Math.sin(ba + 3.4) * tr * 0.5);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.fill();
+    ctx.restore();
+
+    hexPath(rot, px, py, R * 0.94);
+    ctx.strokeStyle = 'rgba(18,12,40,0.35)';
+    ctx.lineWidth = Math.max(0.8, R * 0.07);
+    ctx.stroke();
+  }
+})();
+</script>
+</body>
+</html>
