@@ -5,7 +5,8 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const CHROME = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const CHROME_SANDBOX_ARGS = process.env.CHROME_NO_SANDBOX === '1' ? ['--no-sandbox'] : [];
 const PORT = 9333 + Math.floor(Math.random() * 200);
 
 function arg(name, def) {
@@ -26,6 +27,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function main() {
   const profile = '/tmp/cdp-shot-' + PORT;
   const proc = spawn(CHROME, [
+    ...CHROME_SANDBOX_ARGS,
     '--headless=new', '--disable-gpu', '--hide-scrollbars',
     '--allow-file-access-from-files', '--no-first-run', '--no-default-browser-check',
     '--remote-debugging-port=' + PORT, '--user-data-dir=' + profile, 'about:blank'

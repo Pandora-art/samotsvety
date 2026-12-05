@@ -13,13 +13,17 @@ PATH="$JAVA_HOME/bin:$BT:$PATH"
 if [ ! -f "$PLATFORM" ]; then echo "Нет Android SDK: $PLATFORM"; exit 1; fi
 
 echo "== иконки =="
-mkdir -p res/mipmap-mdpi res/mipmap-hdpi res/mipmap-xhdpi res/mipmap-xxhdpi res/mipmap-xxxhdpi
-for pair in "mdpi 48 108" "hdpi 72 162" "xhdpi 96 216" "xxhdpi 144 324" "xxxhdpi 192 432"; do
-  set -- $pair
-  d=$1; s=$2; fs=$3
-  sips -z $s $s ../tools/icon-full.png --out res/mipmap-$d/ic_launcher.png >/dev/null
-  sips -z $fs $fs ../tools/icon-fg.png --out res/mipmap-$d/ic_launcher_fg.png >/dev/null
-done
+if command -v sips >/dev/null 2>&1; then
+  mkdir -p res/mipmap-mdpi res/mipmap-hdpi res/mipmap-xhdpi res/mipmap-xxhdpi res/mipmap-xxxhdpi
+  for pair in "mdpi 48 108" "hdpi 72 162" "xhdpi 96 216" "xxhdpi 144 324" "xxxhdpi 192 432"; do
+    set -- $pair
+    d=$1; s=$2; fs=$3
+    sips -z $s $s ../tools/icon-full.png --out res/mipmap-$d/ic_launcher.png >/dev/null
+    sips -z $fs $fs ../tools/icon-fg.png --out res/mipmap-$d/ic_launcher_fg.png >/dev/null
+  done
+else
+  echo "sips недоступен — используются готовые иконки из res/"
+fi
 
 echo "== ассеты =="
 rm -rf assets
@@ -56,23 +60,26 @@ zip -q -j app-full.apk dex/classes.dex
 
 "$BT/zipalign" -f 4 app-full.apk app-aligned.apk
 
+KEYSTORE_PASSWORD="${KEYSTORE_PASSWORD:?Задайте KEYSTORE_PASSWORD для ключа подписи}"
 if [ ! -f ../keystore.jks ]; then
   echo "== новый ключ подписи =="
+  umask 077
   keytool -genkeypair -v \
     -keystore ../keystore.jks \
     -alias kristally \
     -keyalg RSA -keysize 2048 -validity 10000 \
-    -storepass samotsvety -keypass samotsvety \
+    -storepass "$KEYSTORE_PASSWORD" -keypass "$KEYSTORE_PASSWORD" \
     -dname "CN=Kristally, O=Local, C=RU" >/dev/null 2>&1
 fi
+chmod 600 ../keystore.jks
 
 "$BT/apksigner" sign \
-  --ks ../keystore.jks --ks-pass pass:samotsvety --key-pass pass:samotsvety \
+  --ks ../keystore.jks --ks-pass "pass:$KEYSTORE_PASSWORD" --key-pass "pass:$KEYSTORE_PASSWORD" \
   --ks-key-alias kristally \
-  --out ../Kristally.apk \
+  --out ../../Kristally.apk \
   app-aligned.apk
 
-"$BT/apksigner" verify --print-certs ../Kristally.apk | head -4
+"$BT/apksigner" verify --print-certs ../../Kristally.apk | head -4
 cd ..
-ls -lh Kristally.apk
+ls -lh ../Kristally.apk
 echo "ГОТОВО"

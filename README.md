@@ -32,8 +32,10 @@
 
 ## Установка на телефон или планшет
 
-1. Скачайте [Kristally.apk](https://github.com/Pandora-art/samotsvety/raw/main/Kristally.apk)
-   (лежит и рядом с этим файлом).
+1. Скачайте [последнюю версию Kristally.apk](https://github.com/Pandora-art/samotsvety/releases/latest/download/Kristally.apk).
+   Для обновления с версии до 3.1.0 сначала удалите старое приложение:
+   новая версия подписана новым ключом, поэтому Android не установит её
+   поверх старой. Прогресс старой версии при удалении пропадёт.
 2. Перекиньте файл на устройство (Telegram «Избранное», USB, Google Drive).
 3. Откройте файл в «Файлах» / проводнике.
 4. Android спросит разрешение на установку из этого источника — разрешите
@@ -86,9 +88,10 @@
 cd android && bash build.sh
 ```
 
-Нужны Android SDK 34 и JDK 17 (`~/android-tools`). Скрипт собирает APK без
-Gradle: `aapt2 → javac → d8 → zipalign → apksigner`, ключ создаётся при
-первой сборке (`android/keystore.jks`).
+Нужны Android SDK 34, JDK 17 и переменная `KEYSTORE_PASSWORD`. Скрипт собирает
+APK без Gradle: `aapt2 → javac → d8 → zipalign → apksigner`. Ключ подписи
+создаётся при первой сборке в `android/keystore.jks`; храните его и пароль
+вне Git, они понадобятся для подписания будущих обновлений.
 
 ## Источники
 

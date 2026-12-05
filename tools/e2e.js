@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-/* Сквозной тест «Самоцветов 2.0»: тап по группе, мешок, сбор, победа, прогресс. */
+/* Сквозной тест: сортировка по цветам, победа и сохранение прогресса. */
 const { spawn } = require('child_process');
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const CHROME = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const CHROME_SANDBOX_ARGS = process.env.CHROME_NO_SANDBOX === '1' ? ['--no-sandbox'] : [];
 const PORT = 9500 + Math.floor(Math.random() * 300);
 const URL_ = 'file://' + process.cwd() + '/index.html#level=3';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -13,7 +14,7 @@ function check(name, ok, extra) {
 
 async function main() {
   const profile = '/tmp/e2e2-' + PORT;
-  const proc = spawn(CHROME, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--allow-file-access-from-files', '--no-first-run', '--remote-debugging-port=' + PORT, '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
+  const proc = spawn(CHROME, [...CHROME_SANDBOX_ARGS, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--allow-file-access-from-files', '--no-first-run', '--remote-debugging-port=' + PORT, '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
   let list = null;
   for (let i = 0; i < 60; i++) { try { list = await fetch('http://127.0.0.1:' + PORT + '/json/list').then(r => r.json()); break; } catch (e) { await sleep(200); } }
   if (!list) throw new Error('Chrome не запустился');
@@ -91,7 +92,7 @@ async function main() {
   check('уровень пройден', await js('document.querySelector("#modal-win").classList.contains("show")'));
   check('все шарики отсортированы', (await js('__game.sorter.isComplete()')) === true);
   check('звёзды начислены', (await js('__game.starsFor()')) >= 1);
-  const saved = await js('(()=>{try{return JSON.parse(localStorage.getItem("samotsvety.v1")||"{}")}catch(e){return {}}})()');
+  const saved = await js('(()=>{try{return JSON.parse(localStorage.getItem("kristally.v1")||"{}")}catch(e){return {}}})()');
   check('прогресс в localStorage', saved && saved.stars && Object.keys(saved.stars).length > 0);
   check('следующий уровень сохранён', saved && saved.current >= 4, saved && saved.current);
   check('нет ошибок в консоли', errors.length === 0, errors.slice(0, 2).join(' | '));
