@@ -30,11 +30,12 @@ function playLevel(n) {
       if (!sorter.sourcePresent[i] || seen[i]) continue;
       const group = M.findCluster(L, sorter.sourcePresent, i, undefined, sorter.colors);
       for (const index of group) seen[index] = 1;
-      if (!sorter.canCollect(group)) continue;
-      const trayAfter = sorter.projectedTrayTotal(group);
-      const filled = sorter.trayTotal + group.length - trayAfter;
+      const movable = sorter.collectableGroup(group);
+      if (!movable.length) continue;
+      const trayAfter = sorter.projectedTrayTotal(movable);
+      const filled = sorter.trayTotal + movable.length - trayAfter;
       if (trayAfter < bestTray || (trayAfter === bestTray && filled > bestFill)) {
-        best = group;
+        best = movable;
         bestTray = trayAfter;
         bestFill = filled;
       }

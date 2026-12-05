@@ -1,7 +1,7 @@
 /* ==========================================================================
    САМОЦВЕТЫ — приложение
-   Внизу — поле с горками кристаллов. Горку перетаскиваем в фигуру:
-   кристаллы занимают свои места в области того же цвета.
+   Перемещайте группы кристаллов в лоток: шарики заполняют любые свободные
+   ячейки своей подложки, а собранные секции превращаются в мозаику.
    ========================================================================== */
 (function () {
   'use strict';
@@ -176,6 +176,8 @@
       this.hintUntil = 0;
       this.hintOn = true;
       this.hoverPart = -1;
+      this.dragStart = null;
+      this.areaRect = null;
       this.running = false;
       this.lastT = 0;
       this.game = null;
@@ -190,14 +192,46 @@
         if (!this.level || !this.game) return;
         e.preventDefault();
         const p = this.pos(e);
+        if (this.game.selectingArea) {
+          this.dragStart = p;
+          this.areaRect = { x: p.x, y: p.y, w: 0, h: 0 };
+          if (c.setPointerCapture) c.setPointerCapture(e.pointerId);
+          return;
+        }
         const i = this.pick(p.x, p.y);
         if (i >= 0) this.game.boardTap(i);
       });
       c.addEventListener('pointermove', (e) => {
         if (!this.level) return;
         const p = this.pos(e);
+        if (this.dragStart && this.game && this.game.selectingArea) {
+          this.areaRect = {
+            x: Math.min(this.dragStart.x, p.x),
+            y: Math.min(this.dragStart.y, p.y),
+            w: Math.abs(p.x - this.dragStart.x),
+            h: Math.abs(p.y - this.dragStart.y)
+          };
+        }
         const cell = this.pick(p.x, p.y);
         this.hoverPart = cell >= 0 ? this.level.cells[cell].part : -1;
+      });
+      c.addEventListener('pointerup', (e) => {
+        if (!this.dragStart || !this.game) return;
+        const p = this.pos(e);
+        this.areaRect = {
+          x: Math.min(this.dragStart.x, p.x),
+          y: Math.min(this.dragStart.y, p.y),
+          w: Math.abs(p.x - this.dragStart.x),
+          h: Math.abs(p.y - this.dragStart.y)
+        };
+        const indices = this.indicesInArea(this.areaRect);
+        this.dragStart = null;
+        this.areaRect = null;
+        this.game.finishAreaSelection(indices);
+      });
+      c.addEventListener('pointercancel', () => {
+        this.dragStart = null;
+        this.areaRect = null;
       });
       c.addEventListener('pointerleave', () => { this.hoverPart = -1; });
       const ro = new ResizeObserver(() => this.layout());
@@ -221,6 +255,8 @@
       this.particles.length = 0;
       this.fly.length = 0;
       this.sel = null;
+      this.dragStart = null;
+      this.areaRect = null;
       this.hintCells = null;
       this.sprites.clear();
       this.layout();
@@ -435,8 +471,13 @@
         const c = L.cells[i];
         const px = this.cx + c.x * this.scale;
         const py = this.cy + c.y * this.scale;
-        const sp = this.sprite(L.colors[c.v], c.tone, false, i % 3);
-        ctx.drawImage(sp.cv, px - sp.size / 2, py - sp.size / 2, sp.size, sp.size);
+        const section = Number.isInteger(c.facet) ? c.facet : 0;
+        if (this.state.sectionComplete[section]) {
+          this.drawMosaicCell(ctx, c, px, py, i);
+        } else {
+          const sp = this.sprite(L.colors[c.v], c.tone, true, i % 3);
+          ctx.drawImage(sp.cv, px - sp.size / 2, py - sp.size / 2, sp.size, sp.size);
+        }
       }
 
       /* неотсортированные шарики */
@@ -489,6 +530,24 @@
         ctx.globalAlpha = 1;
       }
 
+      if (this.areaRect && this.game && this.game.selectingArea) {
+        const max = Math.max(1, Math.floor(L.total * M.AREA_SORT_LIMIT_RATIO));
+        const preview = this.indicesInArea(this.areaRect).slice(0, max);
+        ctx.save();
+        ctx.fillStyle = 'rgba(80, 120, 230, 0.12)';
+        ctx.strokeStyle = 'rgba(61, 107, 214, 0.9)';
+        ctx.lineWidth = 2;
+        ctx.fillRect(this.areaRect.x, this.areaRect.y, this.areaRect.w, this.areaRect.h);
+        ctx.strokeRect(this.areaRect.x, this.areaRect.y, this.areaRect.w, this.areaRect.h);
+        for (const index of preview) {
+          const c = L.cells[index];
+          ctx.beginPath();
+          ctx.arc(this.cx + c.x * this.scale, this.cy + c.y * this.scale, R * 1.15, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
       this.drawFly(ctx, dt);
       this.drawParticles(ctx, dt);
     }
@@ -513,13 +572,15 @@
       const c = this.level.cells[i];
       const px = this.cx + c.x * this.scale;
       const py = this.cy + c.y * this.scale;
+      const sp = this.sprite(color, c.tone, true, i % 3);
       this.fly.push({
         x: px, y: py,
-        x1: this.W * (0.35 + Math.random() * 0.3),
-        y1: this.H + this.beadPix * 2,
+        x1: this.W * (0.38 + Math.random() * 0.24),
+        y1: this.H + this.beadPix,
         life: 0,
-        ttl: 0.42 + Math.random() * 0.18,
-        color
+        ttl: 0.5 + Math.random() * 0.2,
+        sprite: sp,
+        spin: (Math.random() - 0.5) * 0.7
       });
     }
 
@@ -532,13 +593,28 @@
         const e = t * t;
         const x = f.x + (f.x1 - f.x) * e;
         const y = f.y + (f.y1 - f.y) * e;
+        const size = f.sprite.size * (1 - 0.16 * t);
+        ctx.save();
         ctx.globalAlpha = 1 - t * 0.7;
-        ctx.beginPath();
-        ctx.arc(x, y, this.beadPix * (0.7 - t * 0.25), 0, Math.PI * 2);
-        ctx.fillStyle = f.color;
-        ctx.fill();
-        ctx.globalAlpha = 1;
+        ctx.translate(x, y);
+        ctx.rotate(f.spin + t * 1.5);
+        ctx.drawImage(f.sprite.cv, -size / 2, -size / 2, size, size);
+        ctx.restore();
       }
+    }
+
+    drawMosaicCell(ctx, cell, x, y, index) {
+      const r = this.beadPix * 0.91;
+      const rotation = 0.22 + (index % 3) * (Math.PI / 3);
+      gemPath(ctx, x, y, r, rotation);
+      ctx.fillStyle = shade(this.level.colors[cell.v], -0.035);
+      ctx.fill();
+      ctx.lineWidth = Math.max(0.7, this.beadPix * 0.12);
+      ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+      ctx.stroke();
+      gemPath(ctx, x - r * 0.13, y - r * 0.16, r * 0.43, rotation);
+      ctx.fillStyle = 'rgba(255,255,255,0.24)';
+      ctx.fill();
     }
 
     drawParticles(ctx, dt) {
@@ -576,6 +652,31 @@
       return best;
     }
 
+    indicesInArea(rect) {
+      if (!this.level || !rect) return [];
+      const minX = (rect.x - this.cx) / this.scale;
+      const maxX = (rect.x + rect.w - this.cx) / this.scale;
+      const minY = (rect.y - this.cy) / this.scale;
+      const maxY = (rect.y + rect.h - this.cy) / this.scale;
+      const centerX = rect.x + rect.w / 2;
+      const centerY = rect.y + rect.h / 2;
+      const radius = Math.max(this.beadPix * 1.5, 3);
+      const candidates = [];
+      for (let i = 0; i < this.level.total; i++) {
+        if (!this.filled[i]) continue;
+        const cell = this.level.cells[i];
+        const x = this.cx + cell.x * this.scale;
+        const y = this.cy + cell.y * this.scale;
+        const inside = rect.w < 2 && rect.h < 2
+          ? Math.hypot(x - centerX, y - centerY) <= radius
+          : cell.x >= Math.min(minX, maxX) && cell.x <= Math.max(minX, maxX) &&
+            cell.y >= Math.min(minY, maxY) && cell.y <= Math.max(minY, maxY);
+        if (inside) candidates.push({ index: i, distance: Math.hypot(x - centerX, y - centerY) });
+      }
+      candidates.sort((a, b) => a.distance - b.distance);
+      return candidates.map((candidate) => candidate.index);
+    }
+
     select(cells) {
       this.sel = cells;
       this.selT = performance.now();
@@ -591,13 +692,19 @@
           this.cy + this.level.cells[i].y * this.scale, color, 3, 0.8);
       }
       this.sel = null;
+      this.syncState(state);
+      this.pathPart = this.edgePath(this.level.edgesPart);
+      this.pathFacet = this.edgePath(this.level.edgesFacet);
+    }
+
+    syncState(state, changedCells) {
       this.state = state;
       this.filled = state.sourcePresent;
       this.sortedPresent = state.sortedPresent;
       this.colors = state.colors;
       this.filledCount = state.sourceRemaining;
-      this.pathPart = this.edgePath(this.level.edgesPart);
-      this.pathFacet = this.edgePath(this.level.edgesFacet);
+      const now = performance.now();
+      for (const i of changedCells || []) this.animAt[i] = now;
     }
 
     hint(cells, ms) {
@@ -677,7 +784,8 @@
 
     update() {
       if (!this.sorter) return;
-      this.count.textContent = this.sorter.trayTotal + ' / ' + M.TRAY_CAPACITY;
+      this.count.textContent = this.sorter.trayTotal + ' / ' + this.sorter.trayCapacity;
+      this.grid.style.setProperty('--tray-columns', Math.ceil(this.sorter.trayCapacity / 2));
       this.grid.replaceChildren();
       for (const color of this.sorter.tray) {
         const bead = document.createElement('i');
@@ -700,7 +808,7 @@
     hintsUsed: 0,
     busy: false,
     finished: false,
-    failed: false,
+    selectingArea: false,
     returnTo: 'home',
 
     init() {
@@ -716,7 +824,7 @@
       this.hintsUsed = 0;
       this.busy = false;
       this.finished = false;
-      this.failed = false;
+      this.selectingArea = false;
       this.sorter = new M.MarbleSortState(this.level);
       this.board.hintOn = !!S.hints;
       this.board.setLevel(this.level, this.sorter);
@@ -732,24 +840,26 @@
     },
 
     boardTap(i) {
-      if (!this.level || this.busy || this.failed || this.finished) return;
+      if (!this.level || this.busy || this.finished || this.selectingArea) return;
       const L = this.level;
       const cell = L.cells[i];
       if (!cell || !this.board.filled[i]) return;
       const cluster = M.findCluster(L, this.board.filled, i, undefined, this.sorter.colors);
       if (!cluster.length) return;
-      if (!this.sorter.canCollect(cluster)) {
+      const selected = this.sorter.collectableGroup(cluster);
+      if (!selected.length) {
         toast('В лотке нет места для этой группы');
         return;
       }
+      const completedBefore = this.sorter.completedSections;
       this.busy = true;
-      this.board.select(cluster);
-      Sound.plink(Math.min(6, cluster.length));
+      this.board.select(selected);
+      Sound.plink(Math.min(6, selected.length));
       vibe(6);
       setTimeout(() => {
         if (!this.level) return;
-        this.board.removeCluster(cluster, this.sorter);
-        if (!this.sorter.collect(cluster)) {
+        this.board.removeCluster(selected, this.sorter);
+        if (!this.sorter.collect(selected)) {
           toast('Не удалось загрузить группу в лоток');
           this.busy = false;
           return;
@@ -758,10 +868,12 @@
         this.sortView.update();
         this.busy = false;
         this.updateHUD();
+        if (this.sorter.completedSections > completedBefore) {
+          toast('Собрана часть мозаики: ' + this.sorter.completedSections +
+            ' / ' + this.sorter.sectionCount);
+        }
         if (this.sorter.isComplete()) {
           setTimeout(() => this.finish(), 420);
-        } else if (!this.sorter.hasPlayableMove()) {
-          this.fail();
         }
       }, 150);
     },
@@ -770,11 +882,14 @@
       const total = this.level ? this.level.total : 1;
       const done = this.sorter ? this.sorter.sortedTotal : 0;
       $('#level-count').textContent = done + ' / ' + total;
+      $('#section-count').textContent = this.sorter
+        ? this.sorter.completedSections + ' / ' + this.sorter.sectionCount + ' частей'
+        : '0 / 0 частей';
       $('#bar-fill').style.width = (done / total) * 100 + '%';
     },
 
     finish() {
-      if (!this.level || this.busy || this.finished || this.failed) return;
+      if (!this.level || this.busy || this.finished) return;
       if (!this.sorter.isComplete()) {
         toast('Сначала отсортируйте шарики по цветам');
         return;
@@ -783,14 +898,8 @@
       this.complete();
     },
 
-    fail() {
-      if (!this.level || this.finished || this.failed) return;
-      this.failed = true;
-      openModal('modal-lose');
-    },
-
     hint() {
-      if (!this.level || this.busy || this.failed || this.finished) return;
+      if (!this.level || this.busy || this.finished) return;
       let best = null;
       let bestTray = Infinity;
       let bestFill = -1;
@@ -799,11 +908,12 @@
         if (!this.board.filled[i] || seen[i]) continue;
         const cl = M.findCluster(this.level, this.board.filled, i, undefined, this.sorter.colors);
         for (const j of cl) seen[j] = 1;
-        if (!this.sorter.canCollect(cl)) continue;
-        const trayAfter = this.sorter.projectedTrayTotal(cl);
-        const filled = this.sorter.trayTotal + cl.length - trayAfter;
+        const movable = this.sorter.collectableGroup(cl);
+        if (!movable.length) continue;
+        const trayAfter = this.sorter.projectedTrayTotal(movable);
+        const filled = this.sorter.trayTotal + movable.length - trayAfter;
         if (trayAfter < bestTray || (trayAfter === bestTray && filled > bestFill)) {
-          best = cl;
+          best = movable;
           bestTray = trayAfter;
           bestFill = filled;
         }
@@ -815,11 +925,64 @@
       toast('Переместите группу в лоток');
     },
 
+    clearTray() {
+      if (!this.level || this.busy || this.finished) return;
+      const restored = this.sorter.returnTrayToBoard();
+      if (restored.length === 0) {
+        toast('Лоток уже пуст');
+        return;
+      }
+      this.board.syncState(this.sorter, restored);
+      this.sortView.update();
+      this.updateHUD();
+      toast('Шарики случайно возвращены на поле');
+    },
+
+    startAreaSort() {
+      if (!this.level || this.busy || this.finished) return;
+      this.selectingArea = !this.selectingArea;
+      this.board.areaRect = null;
+      this.board.dragStart = null;
+      toast(this.selectingArea
+        ? 'Проведите по участку поля: не больше 5% шариков'
+        : 'Выбор участка отменён');
+    },
+
+    finishAreaSelection(indices) {
+      if (!this.selectingArea) return;
+      this.selectingArea = false;
+      const completedBefore = this.sorter.completedSections;
+      const moved = this.sorter.autoSortArea(indices);
+      if (moved === 0) {
+        toast('В этом участке пока нечего разложить');
+        return;
+      }
+      this.board.syncState(this.sorter, indices);
+      this.sortView.update();
+      this.updateHUD();
+      Sound.plink(Math.min(6, moved));
+      if (this.sorter.completedSections > completedBefore) {
+        toast('Собрана часть мозаики: ' + this.sorter.completedSections +
+          ' / ' + this.sorter.sectionCount);
+      }
+      if (this.sorter.isComplete()) setTimeout(() => this.finish(), 420);
+      else if (this.sorter.completedSections === completedBefore) {
+        toast('Шарики участка заняли верные места');
+      }
+    },
+
+    expandTray() {
+      if (!this.level || this.busy || this.finished) return;
+      const capacity = this.sorter.increaseTrayCapacity();
+      this.sortView.update();
+      toast('Вместимость лотка: ' + capacity);
+    },
+
     restart() {
       if (!this.level) return;
       this.busy = false;
       this.finished = false;
-      this.failed = false;
+      this.selectingArea = false;
       this.sorter = new M.MarbleSortState(this.level);
       this.board.setLevel(this.level, this.sorter);
       this.sortView.setSorter(this.sorter, this.level);
@@ -1032,6 +1195,7 @@
     $('#btn-settings').addEventListener('click', () => show('settings'));
 
     $('#btn-game-back').addEventListener('click', () => back('home'));
+    $('#btn-game-restart').addEventListener('click', () => game.restart());
     $('#btn-stages-back').addEventListener('click', () => back('home'));
     $('#btn-stage-back').addEventListener('click', () => back('stages'));
     $('#btn-settings-back').addEventListener('click', () => back('home'));
@@ -1043,21 +1207,14 @@
     $$('.tool').forEach((b) => {
       b.addEventListener('click', () => {
         const t = b.dataset.tool;
-        if (t === 'hint') game.hint();
-        if (t === 'restart') game.restart();
+        if (t === 'clear-tray') game.clearTray();
+        if (t === 'area-sort') game.startAreaSort();
+        if (t === 'expand-tray') game.expandTray();
       });
     });
 
     $('#btn-preview-close').addEventListener('click', () => closeModal('modal-preview'));
     $('#btn-next').addEventListener('click', () => game.next());
-    $('#btn-retry').addEventListener('click', () => {
-      closeModal('modal-lose');
-      game.restart();
-    });
-    $('#btn-lose-map').addEventListener('click', () => {
-      closeModal('modal-lose');
-      openStage(Math.floor((game.level.n - 1) / 8) + 1);
-    });
     $('#btn-to-map').addEventListener('click', () => {
       closeModal('modal-win');
       openStage(Math.floor((game.level.n - 1) / 8) + 1);
@@ -1144,7 +1301,6 @@
         const step = () => {
           if (guard++ > 6000) { document.title = 'AUTO timeout left=' + game.board.filledCount; return; }
           if (game.finished) { document.title = 'AUTO win moves=' + guard + ' sorted=' + game.sorter.sortedTotal + '/' + game.sorter.total + ' stars=' + game.starsFor() + ' hints=' + game.hintsUsed; return; }
-          if (game.failed) { document.title = 'AUTO failed tray=' + game.sorter.trayTotal; return; }
           if (game.busy) { setTimeout(step, 8); return; }
           const b = game.board, L = game.level;
           let best = -1, bestTray = Infinity, bestFill = -1;
@@ -1153,9 +1309,10 @@
             if (!b.filled[k] || seen[k]) continue;
             const cl = M.findCluster(L, b.filled, k, undefined, game.sorter.colors);
             for (const index of cl) seen[index] = 1;
-            if (!game.sorter.canCollect(cl)) continue;
-            const trayAfter = game.sorter.projectedTrayTotal(cl);
-            const filled = game.sorter.trayTotal + cl.length - trayAfter;
+            const movable = game.sorter.collectableGroup(cl);
+            if (!movable.length) continue;
+            const trayAfter = game.sorter.projectedTrayTotal(movable);
+            const filled = game.sorter.trayTotal + movable.length - trayAfter;
             if (trayAfter < bestTray || (trayAfter === bestTray && filled > bestFill)) {
               best = k;
               bestTray = trayAfter;
@@ -1163,7 +1320,9 @@
             }
           }
           if (best < 0) {
-            document.title = 'AUTO stuck: unsorted=' + (game.sorter.total - game.sorter.sortedTotal);
+            if (game.sorter.trayTotal > 0) game.clearTray();
+            else game.expandTray();
+            setTimeout(step, 8);
             return;
           }
           game.boardTap(best);

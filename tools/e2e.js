@@ -45,26 +45,42 @@ async function main() {
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await send('Page.navigate', { url: URL_ }); await sleep(2200);
 
-  const info = await js('({total:__game.level.total, filled:__game.board.filledCount, sorted:__game.sorter.sortedTotal, tray:__game.sorter.trayTotal, screen:document.querySelector(".screen.active").id, colors:__game.level.colorCount})');
+  const info = await js('({total:__game.level.total, filled:__game.board.filledCount, sorted:__game.sorter.sortedTotal, tray:__game.sorter.trayTotal, sections:__game.sorter.sectionCount, screen:document.querySelector(".screen.active").id, colors:__game.level.colorCount})');
   check('уровень открылся', info.screen === 'screen-game', info.screen);
   check('фигура из бусин', info.total > 150, info.total + ' бусин');
   check('все бусины на месте', info.filled === info.total);
   check('картинка ещё не собрана', info.sorted === 0);
   check('лоток пуст', info.tray === 0);
   check('показан лоток', (await js('document.querySelector("#sorter-grid") !== null')));
+  check('показан прогресс частей фигуры',
+    (await js('document.querySelector("#section-count").textContent')) ===
+    ('0 / ' + info.sections + ' частей'));
   check('в палитре 4+ цвета', info.colors >= 4, info.colors);
+  check('начальный лоток на 30 шариков',
+    await js('__game.sorter.trayCapacity === 30'));
 
-  await js('__game.fail(); true');
-  await sleep(120);
-  check('нет доступных ходов — показано поражение',
-    await js('document.querySelector("#modal-lose").classList.contains("show")'));
-  await js('document.querySelector("#btn-retry").click(); true');
-  await sleep(180);
-  check('повтор запускает уровень с пустым лотком',
-    await js('__game.failed === false && __game.sorter.trayTotal === 0'));
+  await js('document.querySelector(\'[data-tool="expand-tray"]\').click(); true');
+  await js('document.querySelector(\'[data-tool="expand-tray"]\').click(); true');
+  await js('document.querySelector(\'[data-tool="expand-tray"]\').click(); true');
+  check('усилитель бесплатно добавляет по 10 мест',
+    await js('__game.sorter.trayCapacity === 60'));
+
+  const matchingCell = await js(`(()=>{const g=__game;for(let i=0;i<g.level.total;i++){
+    if(g.sorter.sourcePresent[i]&&g.sorter.colors[i]===g.level.cells[i].v)return i}return -1})()`);
+  const matchingPoint = await js(`(()=>{const b=__game.board,c=__game.level.cells[${matchingCell}],r=b.canvas.getBoundingClientRect();
+    return {x:r.left+b.cx+c.x*b.scale,y:r.top+b.cy+c.y*b.scale}})()`);
+  const sortedBeforeArea = await js('__game.sorter.sortedTotal');
+  await js('document.querySelector(\'[data-tool="area-sort"]\').click(); true');
+  check('усилитель включает выбор области', await js('__game.selectingArea'));
+  await tap(matchingPoint.x, matchingPoint.y);
+  await sleep(100);
+  const sortedAfterArea = await js('__game.sorter.sortedTotal');
+  check('выбранные шарики перемещаются на верные места',
+    sortedAfterArea > sortedBeforeArea &&
+    sortedAfterArea - sortedBeforeArea <= Math.floor(info.total * 0.05));
 
   async function firstCell() {
-    return js('(()=>{const g=__game;for(let i=0;i<g.level.total;i++){if(!g.board.filled[i])continue;const c=__M.findCluster(g.level,g.board.filled,i,undefined,g.sorter.colors);if(c.length>2&&g.sorter.canCollect(c))return i}return -1})()');
+    return js('(()=>{const g=__game;for(let i=0;i<g.level.total;i++){if(!g.board.filled[i])continue;const c=__M.findCluster(g.level,g.board.filled,i,undefined,g.sorter.colors);if(c.length>2&&g.sorter.collectableGroup(c).length>0)return i}return -1})()');
   }
   async function cellXY(i) {
     return js(`(()=>{const b=__game.board,L=__game.level,c=L.cells[${i}],r=b.canvas.getBoundingClientRect();
@@ -77,19 +93,25 @@ async function main() {
   await tap(p0.x, p0.y); await sleep(320);
   const after = await js('__game.board.filledCount');
   check('тап снимает группу', after < before, 'снято ' + (before - after));
-  check('группа попала в лоток или картинку', (await js('__game.sorter.sortedTotal + __game.sorter.trayTotal')) > 0);
-  check('счётчик лотка показывает вместимость', (await js('document.querySelector("#sort-count").textContent')).includes('/ 50'));
+  check('снятая группа заполняет мозаику или остаётся в лотке',
+    (await js('__game.sorter.sortedTotal + __game.sorter.trayTotal')) > 0);
+  check('счётчик лотка показывает увеличенную вместимость',
+    (await js('document.querySelector("#sort-count").textContent')) ===
+    (await js('__game.sorter.trayTotal + " / 60"')));
   check('порядок бусин в лотке сохранён', await js(`(()=> {
     const shown = [...document.querySelectorAll('#sorter-grid .tray-marble')]
       .map((bead) => bead.style.getPropertyValue('--sort-color'));
-    const expected = __game.sorter.tray.slice(0, __M.TRAY_CAPACITY)
+    const expected = __game.sorter.tray
       .map((color) => __game.level.colors[color]);
     return JSON.stringify(shown) === JSON.stringify(expected);
   })()`));
 
-  /* подсказка */
-  await js('document.querySelector(\'[data-tool="hint"]\').click(); true'); await sleep(160);
-  check('подсказка подсвечивает группу', (await js('__game.board.hintCells && __game.board.hintCells.length')) > 0);
+  const sourceBeforeClear = await js('__game.sorter.sourceRemaining');
+  const trayBeforeClear = await js('__game.sorter.trayTotal');
+  await js('document.querySelector(\'[data-tool="clear-tray"]\').click(); true');
+  check('очистка возвращает шарики на поле',
+    await js(`__game.sorter.trayTotal === 0 &&
+      __game.sorter.sourceRemaining === ${sourceBeforeClear + trayBeforeClear}`));
 
   /* добиваем уровень тапами по клеткам */
   let guard = 0;
@@ -100,14 +122,15 @@ async function main() {
     if (busy) { await sleep(90); continue; }
     const filled = await js('__game.board.filledCount');
     if (filled === 0) { await sleep(650); continue; }
-    const i = await js('(()=>{const g=__game;let best=-1,bTray=Infinity,bFill=-1;const seen=new Uint8Array(g.level.total);for(let i=0;i<g.level.total;i++){if(!g.board.filled[i]||seen[i])continue;const c=__M.findCluster(g.level,g.board.filled,i,undefined,g.sorter.colors);for(const j of c)seen[j]=1;if(!g.sorter.canCollect(c))continue;const tray=g.sorter.projectedTrayTotal(c),fill=g.sorter.trayTotal+c.length-tray;if(tray<bTray||(tray===bTray&&fill>bFill)){best=i;bTray=tray;bFill=fill}}return best})()');
+    const i = await js('(()=>{const g=__game;let best=-1,bTray=Infinity,bFill=-1;const seen=new Uint8Array(g.level.total);for(let i=0;i<g.level.total;i++){if(!g.board.filled[i]||seen[i])continue;const c=__M.findCluster(g.level,g.board.filled,i,undefined,g.sorter.colors);for(const j of c)seen[j]=1;const movable=g.sorter.collectableGroup(c);if(!movable.length)continue;const tray=g.sorter.projectedTrayTotal(movable),fill=g.sorter.trayTotal+movable.length-tray;if(tray<bTray||(tray===bTray&&fill>bFill)){best=i;bTray=tray;bFill=fill}}return best})()');
     if (i < 0) { await sleep(100); continue; }
     const p = await cellXY(i);
     await tap(p.x, p.y); await sleep(210);
   }
 
   check('уровень пройден', await js('document.querySelector("#modal-win").classList.contains("show")'));
-  check('лоток не переполнен', await js('__game.failed === false'));
+  check('лоток не превышает вместимость',
+    await js('__game.sorter.trayTotal <= __game.sorter.trayCapacity'));
   check('все шарики отсортированы', (await js('__game.sorter.isComplete()')) === true);
   check('звёзды начислены', (await js('__game.starsFor()')) >= 1);
   const saved = await js('(()=>{try{return JSON.parse(localStorage.getItem("kristally.v1")||"{}")}catch(e){return {}}})()');

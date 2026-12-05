@@ -78,11 +78,19 @@
       <div class="level-info">
         <div class="level-row">
           <span id="level-label">Уровень 1</span>
-          <span id="level-count" class="mono">0 / 0</span>
+          <span class="level-stats">
+            <span id="level-count" class="mono">0 / 0</span>
+            <span id="section-count">0 / 0 частей</span>
+          </span>
         </div>
         <div class="bar"><i id="bar-fill"></i></div>
       </div>
-      <button class="icon-btn" id="btn-sound" aria-label="Звук"></button>
+      <div class="game-actions">
+        <button class="icon-btn" id="btn-game-restart" aria-label="Начать уровень заново">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5"/></svg>
+        </button>
+        <button class="icon-btn" id="btn-sound" aria-label="Звук"></button>
+      </div>
     </header>
 
     <div class="board-wrap" id="board-wrap">
@@ -93,19 +101,23 @@
     <footer class="sorter-area">
       <div class="sorter-caption">
         <span><i class="sorter-dot"></i> ЛОТОК ДЛЯ ШАРИКОВ</span>
-        <b id="sort-count">0 / 50</b>
+        <b id="sort-count">0 / 30</b>
       </div>
       <div class="sorter-board">
         <div class="sorter-grid" id="sorter-grid" aria-label="Шарики в лотке"></div>
       </div>
       <div class="tools">
-        <button class="tool" data-tool="hint" aria-label="Подсказка">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4.9 1.1.9 1.8V16h5.2v-.3c0-.7.3-1.4.9-1.8A6 6 0 0 0 12 3Z"/></svg>
-          <span>Подсказка</span>
+        <button class="tool" data-tool="clear-tray" aria-label="Очистить лоток бесплатно">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M6 5l1 15h10l1-15M9 5V3h6v2M9 12l2 2 4-4"/></svg>
+          <span>Очистить лоток</span>
         </button>
-        <button class="tool" data-tool="restart" aria-label="Заново">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5"/></svg>
-          <span>Заново</span>
+        <button class="tool" data-tool="area-sort" aria-label="Разложить участок бесплатно">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 12h8M12 8v8"/></svg>
+          <span>Участок · 5%</span>
+        </button>
+        <button class="tool" data-tool="expand-tray" aria-label="Увеличить лоток на 10 бесплатно">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h18l-1 11H4L3 9ZM7 9V5h10v4M12 12v5M9.5 14.5h5"/></svg>
+          <span>Лоток +10</span>
         </button>
       </div>
     </footer>
@@ -174,18 +186,18 @@
         <button class="switch" id="sw-vibe" role="switch" aria-checked="true"><i></i></button>
       </div>
       <div class="setting-row">
-        <div><strong>Подсветка цветов</strong><span>показывать, куда ложится выбранный цвет</span></div>
+        <div><strong>Подсветка цветов</strong><span>показывать цвет выбранных шариков</span></div>
         <button class="switch" id="sw-hint" role="switch" aria-checked="true"><i></i></button>
       </div>
 
       <div class="about-card">
         <strong>Кристаллы</strong>
-        <p>2400 уровней. Собирайте связные группы и сортируйте кристаллы по цветам. Без рекламы, энергии и таймеров.</p>
+        <p>2400 уровней. Собирайте группы кристаллов, заполняйте секции и открывайте мозаику. Бесплатные усилители без ограничений.</p>
         <p class="dim">Уровни генерируются математически: каждый уникален и всегда доступен заново.</p>
       </div>
 
       <button class="danger-btn" id="btn-reset">Сбросить прогресс</button>
-      <div class="version">версия 3.4.0 · офлайн, без рекламы</div>
+      <div class="version">версия 3.5.0 · офлайн, без рекламы</div>
     </div>
   </section>
 
@@ -206,21 +218,10 @@
       <canvas id="win-art"></canvas>
       <div class="stars" id="win-stars"><i>★</i><i>★</i><i>★</i></div>
       <h3 id="win-title">Уровень пройден</h3>
-      <p id="win-sub">Все кристаллы разложены по цветам.</p>
+      <p id="win-sub">Все секции собраны — перед вами итоговая мозаика.</p>
       <div class="win-actions">
         <button class="primary-btn" id="btn-next">Дальше</button>
         <button class="ghost-btn" id="btn-to-map">К этапам</button>
-      </div>
-    </div>
-  </div>
-
-  <div class="modal" id="modal-lose" aria-hidden="true">
-    <div class="modal-card">
-      <h3>Лоток заполнен</h3>
-      <p>Нет группы, которая поместится в лоток. Попробуйте другой порядок шариков.</p>
-      <div class="win-actions">
-        <button class="primary-btn" id="btn-retry">Заново</button>
-        <button class="ghost-btn" id="btn-lose-map">К этапам</button>
       </div>
     </div>
   </div>

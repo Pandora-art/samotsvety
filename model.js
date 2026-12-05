@@ -7,8 +7,9 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const CLUSTER_MAX = 24;
-  const TRAY_CAPACITY = 50;
+  const CLUSTER_MAX = 30;
+  const TRAY_CAPACITY = 30;
+  const AREA_SORT_LIMIT_RATIO = 0.05;
 
   function makeMarbleColors(level) {
     const colors = [];
@@ -66,11 +67,22 @@
       this.sourceRemaining = level.total;
       this.tray = [];
       this.trayTotal = 0;
+      this.trayCapacity = TRAY_CAPACITY;
       this.trayCounts = new Uint16Array(this.targets.length);
       this.openSlotCounts = new Uint16Array(this.targets.length);
+      this.sectionTargets = [];
+      this.sectionSorted = [];
+      for (const cell of level.cells) {
+        const section = Number.isInteger(cell.facet) ? cell.facet : 0;
+        this.sectionTargets[section] = (this.sectionTargets[section] || 0) + 1;
+      }
+      this.sectionCount = this.sectionTargets.filter((count) => count > 0).length;
+      this.sectionSorted = this.sectionTargets.map(() => 0);
+      this.sectionComplete = this.sectionTargets.map(() => false);
+      this.completedSections = 0;
     }
 
-    canCollect(cells) {
+    isValidCluster(cells) {
       if (!Array.isArray(cells) || cells.length === 0 || cells.length > CLUSTER_MAX) return false;
       const firstIndex = cells[0];
       if (!Number.isInteger(firstIndex) || firstIndex < 0 || firstIndex >= this.level.total ||
@@ -92,8 +104,22 @@
           }
         }
       }
-      return connected.size === unique.size &&
-        this.projectedTrayTotal(cells) <= TRAY_CAPACITY;
+      return connected.size === unique.size;
+    }
+
+    collectableGroup(cells) {
+      if (!this.isValidCluster(cells)) return [];
+      let maxCollectible = 0;
+      for (let count = 1; count <= cells.length; count++) {
+        if (this.projectedTrayTotal(cells.slice(0, count)) <= this.trayCapacity) {
+          maxCollectible = count;
+        }
+      }
+      return cells.slice(0, maxCollectible);
+    }
+
+    canCollect(cells) {
+      return this.collectableGroup(cells).length > 0;
     }
 
     projectedTrayTotal(cells) {
@@ -113,18 +139,120 @@
     }
 
     collect(cells) {
-      if (!this.canCollect(cells)) return false;
-      const color = this.colors[cells[0]];
-      for (const index of cells) {
+      const selected = this.collectableGroup(cells);
+      if (selected.length === 0) return false;
+      const color = this.colors[selected[0]];
+      for (const index of selected) {
         this.sourcePresent[index] = 0;
         this.sourceRemaining--;
         this.openSlotCounts[this.level.cells[index].v]++;
       }
-      for (const index of cells) this.tray.push(color);
-      this.trayCounts[color] += cells.length;
+      for (const index of selected) this.tray.push(color);
+      this.trayCounts[color] += selected.length;
       this.trayTotal = this.tray.length;
       this.sortIntoOpenSlots();
       return true;
+    }
+
+    increaseTrayCapacity() {
+      this.trayCapacity += 10;
+      return this.trayCapacity;
+    }
+
+    returnTrayToBoard(random) {
+      if (this.tray.length === 0) return [];
+      const rng = random || Math.random;
+      const open = [];
+      for (let i = 0; i < this.level.total; i++) {
+        if (!this.sourcePresent[i] && !this.sortedPresent[i]) open.push(i);
+      }
+      if (open.length !== this.tray.length) {
+        throw new Error('Лоток и свободные места не совпадают');
+      }
+      const colors = this.tray.slice();
+      const shuffle = (items) => {
+        for (let i = items.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.max(0, Math.min(0.999999999, rng())) * (i + 1));
+          [items[i], items[j]] = [items[j], items[i]];
+        }
+      };
+      shuffle(open);
+      shuffle(colors);
+      for (let i = 0; i < open.length; i++) {
+        const index = open[i];
+        const color = colors[i];
+        this.sourcePresent[index] = 1;
+        this.colors[index] = color;
+        this.sourceRemaining++;
+        this.openSlotCounts[this.level.cells[index].v]--;
+        this.trayCounts[color]--;
+      }
+      this.tray = [];
+      this.trayTotal = 0;
+      return open;
+    }
+
+    autoSortArea(indices) {
+      if (!Array.isArray(indices)) return 0;
+      const limit = Math.max(1, Math.floor(this.total * AREA_SORT_LIMIT_RATIO));
+      const unique = [];
+      const seen = new Set();
+      for (const index of indices) {
+        if (!Number.isInteger(index) || index < 0 || index >= this.level.total ||
+            seen.has(index) || !this.sourcePresent[index]) continue;
+        seen.add(index);
+        unique.push(index);
+        if (unique.length >= limit) break;
+      }
+
+      let moved = 0;
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const index of unique) {
+          if (!this.sourcePresent[index]) continue;
+          const color = this.colors[index];
+          const targetColor = this.level.cells[index].v;
+          this.sourcePresent[index] = 0;
+          this.sourceRemaining--;
+          this.openSlotCounts[targetColor]++;
+
+          let target = -1;
+          for (let i = 0; i < this.level.total; i++) {
+            if (!this.sourcePresent[i] && !this.sortedPresent[i] &&
+                this.level.cells[i].v === color) {
+              target = i;
+              break;
+            }
+          }
+          if (target < 0) {
+            this.sourcePresent[index] = 1;
+            this.sourceRemaining++;
+            this.openSlotCounts[targetColor]--;
+            continue;
+          }
+
+          this.sortedPresent[target] = 1;
+          this.sorted[color]++;
+          this.sortedTotal++;
+          this.markSectionSorted(target);
+          this.openSlotCounts[color]--;
+          moved++;
+          changed = true;
+        }
+      }
+      return moved;
+    }
+
+    markSectionSorted(index) {
+      const section = Number.isInteger(this.level.cells[index].facet)
+        ? this.level.cells[index].facet : 0;
+      if (this.sectionComplete[section]) return;
+      this.sectionSorted[section]++;
+      if (this.sectionSorted[section] === this.sectionTargets[section]) {
+        this.sectionComplete[section] = true;
+        this.completedSections++;
+      }
     }
 
     sortIntoOpenSlots() {
@@ -145,6 +273,7 @@
           continue;
         }
         this.sortedPresent[slots[nextSlot]] = 1;
+        this.markSectionSorted(slots[nextSlot]);
         filledByColor[color]++;
         this.openSlotCounts[color]--;
         this.trayCounts[color]--;
@@ -167,11 +296,13 @@
     }
 
     isComplete() {
-      return this.sourceRemaining === 0 && this.trayTotal === 0 && this.sortedTotal === this.total;
+      return this.sourceRemaining === 0 && this.trayTotal === 0 &&
+        this.sortedTotal === this.total && this.completedSections === this.sectionCount;
     }
   }
 
   return {
-    CLUSTER_MAX, TRAY_CAPACITY, makeMarbleColors, findCluster, MarbleSortState
+    CLUSTER_MAX, TRAY_CAPACITY, AREA_SORT_LIMIT_RATIO,
+    makeMarbleColors, findCluster, MarbleSortState
   };
 });

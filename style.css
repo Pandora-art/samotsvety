@@ -218,11 +218,15 @@ svg { display: block; }
 /* ------------------------------ игра ------------------------------------ */
 
 .game-top { display: flex; align-items: center; gap: 12px; }
+.game-actions { display: flex; align-items: center; gap: 8px; }
+.game-actions .icon-btn { width: 44px; height: 44px; flex: none; }
 
 .level-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.level-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 4px; }
-#level-label { font-size: 19px; font-weight: 900; letter-spacing: -0.01em; }
+.level-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 4px; }
+.level-stats { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; white-space: nowrap; }
+#level-label { font-size: clamp(15px, 4vw, 18px); font-weight: 900; letter-spacing: -0.01em; white-space: nowrap; }
 #level-count { font-size: 13px; font-weight: 800; color: var(--muted); }
+#section-count { font-size: 10px; font-weight: 800; color: var(--muted); }
 .mono { font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
 .bar { height: 9px; border-radius: 99px; background: rgba(27, 35, 64, 0.09); overflow: hidden; }
 .bar i {
@@ -283,12 +287,12 @@ svg { display: block; }
 }
 .sorter-grid {
   display: grid;
-  grid-template-columns: repeat(25, minmax(0, 1fr));
-  grid-template-rows: repeat(2, 10px);
+  grid-template-columns: repeat(var(--tray-columns, 15), minmax(0, 1fr));
+  grid-template-rows: repeat(2, 12px);
   align-content: center;
   gap: 3px;
-  min-height: 23px;
-  max-height: 23px;
+  min-height: 27px;
+  max-height: 27px;
   overflow: hidden;
 }
 .tray-marble {
@@ -303,17 +307,19 @@ svg { display: block; }
 }
 /* ---------------------------- инструменты -------------------------------- */
 
-.tools { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .tool {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-  height: 66px; border-radius: 18px;
+  height: 66px; padding: 4px; border-radius: 18px;
   background: var(--card);
   border: 1px solid var(--line);
   box-shadow: var(--shadow);
-  font-size: 12.5px; font-weight: 700; color: var(--ink-2);
+  font-size: 10.5px; font-weight: 700; color: var(--ink-2);
   transition: transform 0.15s ease, background 0.2s ease;
 }
 .tool svg { width: 22px; height: 22px; fill: none; stroke: var(--ink-2); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.tool span { text-align: center; }
+.tool:disabled { opacity: 0.55; }
 .tool:active { transform: scale(0.96); background: var(--bg-2); }
 
 /* ------------------------- подэкраны ------------------------------------ */
@@ -501,7 +507,7 @@ svg { display: block; }
   .home-body { gap: 10px; }
   #home-preview { height: 22vh; min-height: 120px; }
   .sorter-board { min-height: 56px; padding: 6px 10px; }
-  .sorter-grid { min-height: 23px; max-height: 23px; }
+  .sorter-grid { min-height: 27px; max-height: 27px; }
   .tool { height: 58px; }
   .tool span { font-size: 11px; }
 }
