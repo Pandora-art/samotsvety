@@ -14,6 +14,7 @@ for (let n = 1; n <= E.LEVEL_COUNT; n++) {
   stats.palettes[L.paletteName] = (stats.palettes[L.paletteName] || 0) + 1;
 
   const err = [];
+  if (n === 74 && L.figure !== 'gift-balloon') err.push('для уровня 74 нужна фигура из видео');
   if (!L.cells.length) err.push('нет ячеек');
   if (L.total < 80) err.push('мало ячеек: ' + L.total);
   if (L.colors.length < 3) err.push('мало цветов: ' + L.colors.length);
@@ -46,11 +47,6 @@ for (let n = 1; n <= E.LEVEL_COUNT; n++) {
     fails++;
     if (fails <= 12) console.log('FAIL', n, err.join('; '));
   }
-}
-
-if (E.getLevel(74).figureTitle !== 'Подарок с шариком') {
-  fails++;
-  console.log('FAIL', 74, 'нет тематической фигуры подарка с шариком');
 }
 
 const dt = Date.now() - t0;

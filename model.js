@@ -1,5 +1,5 @@
 /* ==========================================================================
-   ШАРИКИ — чистые правила игры (без DOM)
+   КРИСТАЛЛЫ — чистые правила игры (без DOM)
    ========================================================================== */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -66,6 +66,8 @@
       this.sourceRemaining = level.total;
       this.tray = [];
       this.trayTotal = 0;
+      this.trayCounts = new Uint16Array(this.targets.length);
+      this.openSlotCounts = new Uint16Array(this.targets.length);
     }
 
     canCollect(cells) {
@@ -90,22 +92,19 @@
           }
         }
       }
-      return connected.size === unique.size && this.projectedTraySize(cells) <= TRAY_CAPACITY;
+      return connected.size === unique.size &&
+        this.projectedTrayTotal(cells) <= TRAY_CAPACITY;
     }
 
-    projectedTraySize(cells) {
-      const openSlots = new Uint32Array(this.targets.length);
-      for (let i = 0; i < this.level.total; i++) {
-        if (!this.sourcePresent[i] && !this.sortedPresent[i]) {
-          openSlots[this.level.cells[i].v]++;
-        }
+    projectedTrayTotal(cells) {
+      if (!Array.isArray(cells)) return Infinity;
+      const openSlots = this.openSlotCounts.slice();
+      const queued = this.trayCounts.slice();
+      for (const index of cells) {
+        if (!Number.isInteger(index) || index < 0 || index >= this.level.total) return Infinity;
+        openSlots[this.level.cells[index].v]++;
+        queued[this.colors[index]]++;
       }
-      for (const index of cells) openSlots[this.level.cells[index].v]++;
-
-      const queued = new Uint32Array(this.targets.length);
-      for (const color of this.tray) queued[color]++;
-      queued[this.colors[cells[0]]] += cells.length;
-
       let remaining = 0;
       for (let color = 0; color < queued.length; color++) {
         remaining += Math.max(0, queued[color] - openSlots[color]);
@@ -119,8 +118,10 @@
       for (const index of cells) {
         this.sourcePresent[index] = 0;
         this.sourceRemaining--;
+        this.openSlotCounts[this.level.cells[index].v]++;
       }
       for (const index of cells) this.tray.push(color);
+      this.trayCounts[color] += cells.length;
       this.trayTotal = this.tray.length;
       this.sortIntoOpenSlots();
       return true;
@@ -145,6 +146,8 @@
         }
         this.sortedPresent[slots[nextSlot]] = 1;
         filledByColor[color]++;
+        this.openSlotCounts[color]--;
+        this.trayCounts[color]--;
         this.sorted[color]++;
         this.sortedTotal++;
       }
@@ -152,27 +155,19 @@
       this.trayTotal = remaining.length;
     }
 
-    isComplete() {
-      return this.sourceRemaining === 0 && this.trayTotal === 0 && this.sortedTotal === this.total;
+    hasPlayableMove() {
+      const seen = new Uint8Array(this.level.total);
+      for (let i = 0; i < this.level.total; i++) {
+        if (!this.sourcePresent[i] || seen[i]) continue;
+        const group = findCluster(this.level, this.sourcePresent, i, undefined, this.colors);
+        for (const index of group) seen[index] = 1;
+        if (this.canCollect(group)) return true;
+      }
+      return false;
     }
 
-    shuffleRemaining(random) {
-      const indices = [];
-      const colors = [];
-      for (let i = 0; i < this.level.total; i++) {
-        if (!this.sourcePresent[i]) continue;
-        indices.push(i);
-        colors.push(this.colors[i]);
-      }
-      if (indices.length < 2) return false;
-
-      const rng = random || Math.random;
-      for (let i = colors.length - 1; i > 0; i--) {
-        const j = Math.floor(rng() * (i + 1));
-        [colors[i], colors[j]] = [colors[j], colors[i]];
-      }
-      for (let i = 0; i < indices.length; i++) this.colors[indices[i]] = colors[i];
-      return true;
+    isComplete() {
+      return this.sourceRemaining === 0 && this.trayTotal === 0 && this.sortedTotal === this.total;
     }
   }
 

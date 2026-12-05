@@ -291,16 +291,6 @@ svg { display: block; }
   max-height: 23px;
   overflow: hidden;
 }
-.tray-slot {
-  display: grid;
-  place-items: center;
-  min-width: 0;
-  border-radius: 50%;
-  background: rgba(36, 48, 84, 0.1);
-  box-shadow: inset 0 1px 2px rgba(24, 30, 52, 0.15);
-}
-.tray-slot.filled { background: transparent; box-shadow: none; }
-.tray-slot.receiving .tray-marble { opacity: 0; }
 .tray-marble {
   display: block;
   width: 100%;
@@ -311,26 +301,16 @@ svg { display: block; }
   background: radial-gradient(circle at 32% 28%, rgba(255,255,255,0.95) 0%, var(--sort-color) 48%, var(--sort-color) 100%);
   box-shadow: inset -1px -1px 2px rgba(24, 20, 45, 0.32), 0 1px 2px rgba(24, 20, 45, 0.24);
 }
-.flying-marble {
-  position: fixed;
-  z-index: 25;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  pointer-events: none;
-  background: radial-gradient(circle at 30% 26%, #fff 0%, var(--sort-color) 45%, var(--sort-color) 100%);
-  box-shadow: inset -2px -2px 3px rgba(24, 20, 45, 0.35), 0 2px 5px rgba(24, 20, 45, 0.25);
-}
-
 /* ---------------------------- инструменты -------------------------------- */
 
-.tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tools { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .tool {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-  height: 60px; border-radius: 18px;
+  height: 66px; border-radius: 18px;
   background: var(--card);
   border: 1px solid var(--line);
   box-shadow: var(--shadow);
-  font-size: 11.5px; font-weight: 700; color: var(--ink-2);
+  font-size: 12.5px; font-weight: 700; color: var(--ink-2);
   transition: transform 0.15s ease, background 0.2s ease;
 }
 .tool svg { width: 22px; height: 22px; fill: none; stroke: var(--ink-2); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
@@ -515,14 +495,14 @@ svg { display: block; }
 
 @media (min-height: 760px) {
   .sorter-board { min-height: 64px; }
-  .tool { height: 64px; }
+  .tool { height: 70px; }
 }
 @media (max-height: 660px) {
   .home-body { gap: 10px; }
   #home-preview { height: 22vh; min-height: 120px; }
   .sorter-board { min-height: 56px; padding: 6px 10px; }
   .sorter-grid { min-height: 23px; max-height: 23px; }
-  .tool { height: 54px; }
+  .tool { height: 58px; }
   .tool span { font-size: 11px; }
 }
 @media (max-width: 360px) {

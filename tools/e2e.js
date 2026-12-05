@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 /* Сквозной тест: лоток, сборка картинки, победа и сохранение прогресса. */
 const { spawn } = require('child_process');
-const M = require('../model.js');
 const CHROME = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const CHROME_SANDBOX_ARGS = process.env.CHROME_NO_SANDBOX === '1' ? ['--no-sandbox'] : [];
 const PORT = 9500 + Math.floor(Math.random() * 300);
@@ -53,8 +52,16 @@ async function main() {
   check('картинка ещё не собрана', info.sorted === 0);
   check('лоток пуст', info.tray === 0);
   check('показан лоток', (await js('document.querySelector("#sorter-grid") !== null')));
-  check('показаны все 50 ячеек', (await js('document.querySelectorAll("#sorter-grid .tray-slot").length')) === M.TRAY_CAPACITY);
   check('в палитре 4+ цвета', info.colors >= 4, info.colors);
+
+  await js('__game.fail(); true');
+  await sleep(120);
+  check('нет доступных ходов — показано поражение',
+    await js('document.querySelector("#modal-lose").classList.contains("show")'));
+  await js('document.querySelector("#btn-retry").click(); true');
+  await sleep(180);
+  check('повтор запускает уровень с пустым лотком',
+    await js('__game.failed === false && __game.sorter.trayTotal === 0'));
 
   async function firstCell() {
     return js('(()=>{const g=__game;for(let i=0;i<g.level.total;i++){if(!g.board.filled[i])continue;const c=__M.findCluster(g.level,g.board.filled,i,undefined,g.sorter.colors);if(c.length>2&&g.sorter.canCollect(c))return i}return -1})()');
@@ -70,15 +77,8 @@ async function main() {
   await tap(p0.x, p0.y); await sleep(320);
   const after = await js('__game.board.filledCount');
   check('тап снимает группу', after < before, 'снято ' + (before - after));
-  check('шарики летят в лоток', (await js('document.querySelectorAll(".flying-marble").length')) > 0);
-  check('ячейка принимает летящий шарик', (await js('document.querySelectorAll("#sorter-grid .tray-slot.receiving").length')) > 0);
-  check('шарик не дублируется до прилёта', await js(`(()=>Array.from(document.querySelectorAll('#sorter-grid .tray-slot.receiving .tray-marble'))
-    .every((bead)=>getComputedStyle(bead).opacity==='0'))()`));
   check('группа попала в лоток или картинку', (await js('__game.sorter.sortedTotal + __game.sorter.trayTotal')) > 0);
-  check('счётчик лотка обновился', (await js('document.querySelector("#sort-count").textContent')) ===
-    (await js('__game.sorter.trayTotal + " / " + __M.TRAY_CAPACITY')));
-  check('ячейки лотка соответствуют модели', (await js('document.querySelectorAll("#sorter-grid .tray-slot.filled").length')) ===
-    (await js('__game.sorter.trayTotal')));
+  check('счётчик лотка показывает вместимость', (await js('document.querySelector("#sort-count").textContent')).includes('/ 50'));
   check('порядок бусин в лотке сохранён', await js(`(()=> {
     const shown = [...document.querySelectorAll('#sorter-grid .tray-marble')]
       .map((bead) => bead.style.getPropertyValue('--sort-color'));
@@ -86,21 +86,6 @@ async function main() {
       .map((color) => __game.level.colors[color]);
     return JSON.stringify(shown) === JSON.stringify(expected);
   })()`));
-
-  const beforeShuffle = await js(`(()=> {
-    const g=__game, counts=new Array(g.level.colorCount).fill(0);
-    for(let i=0;i<g.level.total;i++) if(g.sorter.sourcePresent[i]) counts[g.sorter.colors[i]]++;
-    return JSON.stringify({counts,tray:g.sorter.tray.slice()});
-  })()`);
-  await js('document.querySelector(\'[data-tool="shuffle"]\').click(); true');
-  await sleep(120);
-  check('перемешивание сохраняет шарики и лоток', await js(`(()=> {
-    const g=__game, counts=new Array(g.level.colorCount).fill(0);
-    for(let i=0;i<g.level.total;i++) if(g.sorter.sourcePresent[i]) counts[g.sorter.colors[i]]++;
-    return JSON.stringify({counts,tray:g.sorter.tray}) === ${JSON.stringify(beforeShuffle)};
-  })()`));
-  await js('document.querySelector(\'[data-tool="restart"]\').click(); true');
-  await sleep(160);
 
   /* подсказка */
   await js('document.querySelector(\'[data-tool="hint"]\').click(); true'); await sleep(160);
@@ -115,13 +100,14 @@ async function main() {
     if (busy) { await sleep(90); continue; }
     const filled = await js('__game.board.filledCount');
     if (filled === 0) { await sleep(650); continue; }
-    const i = await js('(()=>{const g=__game;let best=-1,size=0;const seen=new Uint8Array(g.level.total);for(let i=0;i<g.level.total;i++){if(!g.board.filled[i]||seen[i])continue;const c=__M.findCluster(g.level,g.board.filled,i,undefined,g.sorter.colors);for(const j of c)seen[j]=1;if(c.length>size&&g.sorter.canCollect(c)){best=i;size=c.length}}return best})()');
+    const i = await js('(()=>{const g=__game;let best=-1,bTray=Infinity,bFill=-1;const seen=new Uint8Array(g.level.total);for(let i=0;i<g.level.total;i++){if(!g.board.filled[i]||seen[i])continue;const c=__M.findCluster(g.level,g.board.filled,i,undefined,g.sorter.colors);for(const j of c)seen[j]=1;if(!g.sorter.canCollect(c))continue;const tray=g.sorter.projectedTrayTotal(c),fill=g.sorter.trayTotal+c.length-tray;if(tray<bTray||(tray===bTray&&fill>bFill)){best=i;bTray=tray;bFill=fill}}return best})()');
     if (i < 0) { await sleep(100); continue; }
     const p = await cellXY(i);
     await tap(p.x, p.y); await sleep(210);
   }
 
   check('уровень пройден', await js('document.querySelector("#modal-win").classList.contains("show")'));
+  check('лоток не переполнен', await js('__game.failed === false'));
   check('все шарики отсортированы', (await js('__game.sorter.isComplete()')) === true);
   check('звёзды начислены', (await js('__game.starsFor()')) >= 1);
   const saved = await js('(()=>{try{return JSON.parse(localStorage.getItem("kristally.v1")||"{}")}catch(e){return {}}})()');

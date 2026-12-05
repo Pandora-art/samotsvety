@@ -27,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window = NSWindow(contentRect: rect,
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
-        window.title = "Шарики"
+        window.title = "Кристаллы"
         window.center()
         window.minSize = NSSize(width: 360, height: 640)
 
