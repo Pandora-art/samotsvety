@@ -1,5 +1,5 @@
 #!/bin/bash
-# Сборка APK «Самоцветы» без Gradle: aapt2 → javac → d8 → zipalign → apksigner
+# Сборка APK «Шарики» без Gradle: aapt2 → javac → d8 → zipalign → apksigner
 set -e
 cd "$(dirname "$0")"
 

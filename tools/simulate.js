@@ -25,12 +25,19 @@ function playLevel(n) {
     if (moves > guard) throw new Error('зациклились на уровне ' + n);
 
     let best = null;
+    let bestTraySize = Infinity;
     const seen = new Uint8Array(L.total);
     for (let i = 0; i < L.total; i++) {
       if (!sorter.sourcePresent[i] || seen[i]) continue;
       const group = M.findCluster(L, sorter.sourcePresent, i, undefined, sorter.colors);
       for (const index of group) seen[index] = 1;
-      if (sorter.canCollect(group) && (!best || group.length > best.length)) best = group;
+      if (!sorter.canCollect(group)) continue;
+      const projectedTraySize = sorter.projectedTraySize(group);
+      if (!best || projectedTraySize < bestTraySize ||
+          (projectedTraySize === bestTraySize && group.length > best.length)) {
+        best = group;
+        bestTraySize = projectedTraySize;
+      }
     }
     if (!best || !sorter.collect(best)) throw new Error('нет допустимого хода, уровень ' + n);
     biggest = Math.max(biggest, best.length);

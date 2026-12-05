@@ -1,7 +1,7 @@
 /* ==========================================================================
-   САМОЦВЕТЫ — движок уровней
+   ШАРИКИ — движок уровней
    Уровень = фигура (гном, гриб, маяк…), разбитая на цветные области из
-   шестиугольных бусин. Всё детерминировано номером уровня.
+   круглых бусин. Всё детерминировано номером уровня.
    ========================================================================== */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -113,19 +113,19 @@
   }
 
   const PALETTES = PALETTE_SRC.map((p) => ({ name: p.name, colors: p.a.slice() }));
-  /* совсем серые палитры оставляем в библиотеке, но не выдаём уровням:
-     «Самоцветы» должны быть цветными */
+  /* Совсем серые палитры остаются в библиотеке, но не выдаются уровням. */
   const VIVID = PALETTES.filter((p) => p.name !== 'Гранит' && p.name !== 'Графит');
 
   /* ------------------------------ фигуры --------------------------------- */
 
-  const FIG_ORDER = FIGURES.slice().sort((a, b) => {
+  const FIG_ORDER = FIGURES.filter((figure) => figure.id !== 'gift-balloon').sort((a, b) => {
     const sa = a.parts.length * 2 + a.slots;
     const sb = b.parts.length * 2 + b.slots;
     return sa - sb;
   });
 
   function pickFigure(n, stage, idx) {
+    if (n === 74) return FIGURES.find((figure) => figure.id === 'gift-balloon');
     if (stage === 1) {
       const list = SIMPLE.map((id) => FIGURES.find((f) => f.id === id)).filter(Boolean);
       return list[idx % list.length];

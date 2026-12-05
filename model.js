@@ -1,5 +1,5 @@
 /* ==========================================================================
-   КРИСТАЛЛЫ — чистые правила игры (без DOM)
+   ШАРИКИ — чистые правила игры (без DOM)
    ========================================================================== */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -8,7 +8,7 @@
   'use strict';
 
   const CLUSTER_MAX = 24;
-  const TRAY_VISIBLE_LIMIT = 50;
+  const TRAY_CAPACITY = 50;
 
   function makeMarbleColors(level) {
     const colors = [];
@@ -90,7 +90,27 @@
           }
         }
       }
-      return connected.size === unique.size;
+      return connected.size === unique.size && this.projectedTraySize(cells) <= TRAY_CAPACITY;
+    }
+
+    projectedTraySize(cells) {
+      const openSlots = new Uint32Array(this.targets.length);
+      for (let i = 0; i < this.level.total; i++) {
+        if (!this.sourcePresent[i] && !this.sortedPresent[i]) {
+          openSlots[this.level.cells[i].v]++;
+        }
+      }
+      for (const index of cells) openSlots[this.level.cells[index].v]++;
+
+      const queued = new Uint32Array(this.targets.length);
+      for (const color of this.tray) queued[color]++;
+      queued[this.colors[cells[0]]] += cells.length;
+
+      let remaining = 0;
+      for (let color = 0; color < queued.length; color++) {
+        remaining += Math.max(0, queued[color] - openSlots[color]);
+      }
+      return remaining;
     }
 
     collect(cells) {
@@ -135,9 +155,28 @@
     isComplete() {
       return this.sourceRemaining === 0 && this.trayTotal === 0 && this.sortedTotal === this.total;
     }
+
+    shuffleRemaining(random) {
+      const indices = [];
+      const colors = [];
+      for (let i = 0; i < this.level.total; i++) {
+        if (!this.sourcePresent[i]) continue;
+        indices.push(i);
+        colors.push(this.colors[i]);
+      }
+      if (indices.length < 2) return false;
+
+      const rng = random || Math.random;
+      for (let i = colors.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [colors[i], colors[j]] = [colors[j], colors[i]];
+      }
+      for (let i = 0; i < indices.length; i++) this.colors[indices[i]] = colors[i];
+      return true;
+    }
   }
 
   return {
-    CLUSTER_MAX, TRAY_VISIBLE_LIMIT, makeMarbleColors, findCluster, MarbleSortState
+    CLUSTER_MAX, TRAY_CAPACITY, makeMarbleColors, findCluster, MarbleSortState
   };
 });

@@ -34,4 +34,28 @@ const colors2 = M.makeMarbleColors(level);
 assert.deepStrictEqual(Array.from(colors1), Array.from(colors2));
 assert.deepStrictEqual(Array.from(colors1).sort(), [0, 0, 1, 1]);
 
+const capacityLevel = {
+  n: 2,
+  total: 4,
+  counts: [2, 2],
+  cells: [{ v: 0 }, { v: 0 }, { v: 1 }, { v: 1 }],
+  neighbors: [[1], [0], [3], [2]]
+};
+const capacityState = new M.MarbleSortState(capacityLevel);
+capacityState.colors = Uint8Array.from([0, 0, 0, 0]);
+capacityState.tray = new Array(M.TRAY_CAPACITY).fill(0);
+capacityState.trayTotal = capacityState.tray.length;
+assert.strictEqual(capacityState.canCollect([2, 3]), false);
+assert.strictEqual(capacityState.canCollect([0, 1]), true);
+assert.strictEqual(capacityState.collect([0, 1]), true);
+assert.strictEqual(capacityState.trayTotal, M.TRAY_CAPACITY);
+capacityState.tray.push(0);
+capacityState.trayTotal = capacityState.tray.length;
+assert.strictEqual(capacityState.canCollect([2, 3]), false);
+
+const shuffleState = new M.MarbleSortState(level);
+const originalDistribution = Array.from(shuffleState.colors).sort();
+assert.strictEqual(shuffleState.shuffleRemaining(() => 0), true);
+assert.deepStrictEqual(Array.from(shuffleState.colors).sort(), originalDistribution);
+
 console.log('Проверки правил лотка и сортировки пройдены.');

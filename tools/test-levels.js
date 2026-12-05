@@ -48,6 +48,11 @@ for (let n = 1; n <= E.LEVEL_COUNT; n++) {
   }
 }
 
+if (E.getLevel(74).figureTitle !== 'Подарок с шариком') {
+  fails++;
+  console.log('FAIL', 74, 'нет тематической фигуры подарка с шариком');
+}
+
 const dt = Date.now() - t0;
 const avg = Math.round(E.LEVEL_COUNT / Math.max(1, Object.keys(stats.palettes).length));
 console.log('уровней:', stats.total, 'ошибок:', fails);

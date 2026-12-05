@@ -1,7 +1,7 @@
 /* ==========================================================================
-   САМОЦВЕТЫ — приложение
-   Внизу — поле с горками кристаллов. Горку перетаскиваем в фигуру:
-   кристаллы занимают свои места в области того же цвета.
+   ШАРИКИ — приложение
+   Внизу — поле с перемешанными шариками. Связные группы уходят в лоток,
+   совпавшие по цвету шарики занимают открытые места картинки.
    ========================================================================== */
 (function () {
   'use strict';
@@ -124,16 +124,40 @@
     ctx.closePath();
   }
 
-  /* гранёный камень: шестиугольник, повёрнутый на произвольный угол */
-  function gemPath(ctx, cx, cy, r, rot, n) {
-    const sides = n || 6;
+  function drawMarble(ctx, cx, cy, r, color, tone, variant) {
+    const body = mixHex(color, tone > 1 ? '#ffffff' : '#221636', Math.abs(tone - 1) * 0.5);
+    ctx.save();
+    ctx.shadowColor = 'rgba(25,20,45,0.3)';
+    ctx.shadowBlur = r * 0.24;
+    ctx.shadowOffsetY = r * 0.12;
+    beadPath(ctx, cx, cy, r);
+    const base = ctx.createRadialGradient(cx - r * 0.34, cy - r * 0.38, r * 0.04, cx + r * 0.08, cy + r * 0.12, r * 1.08);
+    base.addColorStop(0, '#ffffff');
+    base.addColorStop(0.13, shade(body, 0.48));
+    base.addColorStop(0.62, body);
+    base.addColorStop(1, shade(body, -0.48));
+    ctx.fillStyle = base;
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+
+    const glintX = cx - r * (0.32 - ((variant || 0) % 3) * 0.05);
+    const glintY = cy - r * 0.34;
     ctx.beginPath();
-    for (let i = 0; i < sides; i++) {
-      const a = rot + (i * Math.PI * 2) / sides;
-      const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.closePath();
+    ctx.ellipse(glintX, glintY, r * 0.24, r * 0.15, -0.55, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.78)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(glintX + r * 0.22, glintY + r * 0.16, r * 0.065, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.fill();
+
+    beadPath(ctx, cx, cy, r * 0.97);
+    ctx.strokeStyle = 'rgba(28,20,48,0.25)';
+    ctx.lineWidth = Math.max(0.55, r * 0.055);
+    ctx.stroke();
+    ctx.restore();
   }
   const easeOutBack = (t) => {
     const c1 = 1.70158, c3 = c1 + 1;
@@ -169,7 +193,6 @@
       this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
       this.sprites = new Map();
       this.particles = [];
-      this.fly = [];
       this.sel = null;
       this.selT = 0;
       this.hintCells = null;
@@ -179,6 +202,7 @@
       this.running = false;
       this.lastT = 0;
       this.game = null;
+      this.flyingMarbles = new Set();
       this.loop = this.loop.bind(this);
       this.bind();
     }
@@ -219,7 +243,8 @@
       this.remaining = level.counts.slice();
       this.filledCount = state.sourceRemaining;
       this.particles.length = 0;
-      this.fly.length = 0;
+      for (const marble of this.flyingMarbles) marble.remove();
+      this.flyingMarbles.clear();
       this.sel = null;
       this.hintCells = null;
       this.sprites.clear();
@@ -278,107 +303,26 @@
       this.pathFacet = this.edgePath(this.level.edgesFacet);
     }
 
-    makeBead(color, tone, gem, variant) {
+    makeBead(color, tone, variant) {
       const R = Math.max(2, this.beadPix);
-      const size = Math.ceil(R * 3.1);
+      const size = Math.ceil(R * 2.8);
       const dpr = this.dpr;
       const cv = document.createElement('canvas');
       cv.width = cv.height = Math.ceil(size * dpr);
       const x = cv.getContext('2d');
       x.scale(dpr, dpr);
       const c = size / 2;
-      const r = R * (gem ? 1.06 : 1.02);
-      const body = mixHex(color, tone > 1 ? '#ffffff' : '#221636', Math.abs(tone - 1) * 0.5);
-      const rot = 0.22 + ((variant || 0) * Math.PI) / 3;
-
-      /* мягкая тень под камнем */
-      x.save();
-      x.shadowColor = 'rgba(36,26,64,0.38)';
-      x.shadowBlur = R * 0.5;
-      x.shadowOffsetY = R * 0.22;
-      gemPath(x, c, c, r * 0.98, rot);
-      x.fillStyle = shade(body, -0.2);
-      x.fill();
-      x.restore();
-
-      /* тело камня */
-      const base = x.createRadialGradient(c - r * 0.22, c - r * 0.28, r * 0.08, c, c, r * 1.08);
-      base.addColorStop(0, shade(body, 0.42));
-      base.addColorStop(0.5, body);
-      base.addColorStop(1, shade(body, -0.5));
-      gemPath(x, c, c, r, rot);
-      x.fillStyle = base;
-      x.fill();
-
-      x.save();
-      gemPath(x, c, c, r, rot);
-      x.clip();
-
-      /* радиальные грани */
-      for (let i = 0; i < 6; i++) {
-        const a0 = rot + (i * Math.PI) / 3;
-        const a1 = a0 + Math.PI / 3;
-        x.beginPath();
-        x.moveTo(c, c);
-        x.lineTo(c + Math.cos(a0) * r * 1.2, c + Math.sin(a0) * r * 1.2);
-        x.lineTo(c + Math.cos(a1) * r * 1.2, c + Math.sin(a1) * r * 1.2);
-        x.closePath();
-        const mid = (a0 + a1) / 2;
-        const lit = Math.cos(mid + Math.PI / 2);
-        if (lit > 0) {
-          x.fillStyle = 'rgba(255,255,255,' + (0.04 + lit * 0.3) + ')';
-        } else {
-          x.fillStyle = 'rgba(18,10,36,' + (-lit * 0.3) + ')';
-        }
-        x.fill();
-      }
-
-      /* центральная площадка (table) — самая светлая грань */
-      const tr = r * 0.44;
-      const tx = c - r * 0.1, ty = c - r * 0.12;
-      gemPath(x, tx, ty, tr, rot);
-      const tg = x.createLinearGradient(tx - tr, ty - tr, tx + tr, ty + tr);
-      tg.addColorStop(0, 'rgba(255,255,255,0.8)');
-      tg.addColorStop(0.45, 'rgba(255,255,255,0.22)');
-      tg.addColorStop(1, 'rgba(255,255,255,0.03)');
-      x.fillStyle = tg;
-      x.fill();
-
-      /* яркий треугольный блик, как у настоящей огранки */
-      const ba = rot + 0.4;
-      x.beginPath();
-      x.moveTo(tx + Math.cos(ba) * tr * 0.7, ty + Math.sin(ba) * tr * 0.7);
-      x.lineTo(tx + Math.cos(ba + 1.9) * tr * 0.62, ty + Math.sin(ba + 1.9) * tr * 0.62);
-      x.lineTo(tx + Math.cos(ba + 3.4) * tr * 0.5, ty + Math.sin(ba + 3.4) * tr * 0.5);
-      x.closePath();
-      x.fillStyle = 'rgba(255,255,255,0.9)';
-      x.fill();
-
-      /* отражённый свет снизу */
-      const rim = x.createRadialGradient(c + r * 0.1, c + r * 0.58, r * 0.02, c + r * 0.1, c + r * 0.36, r * 0.92);
-      rim.addColorStop(0, 'rgba(255,255,255,0.26)');
-      rim.addColorStop(0.55, 'rgba(255,255,255,0.06)');
-      rim.addColorStop(1, 'rgba(255,255,255,0)');
-      x.fillStyle = rim;
-      x.fillRect(c - r, c - r, r * 2, r * 2);
-      x.restore();
-
-      /* тёмный кант — грани читаются */
-      gemPath(x, c, c, r * 0.97, rot);
-      x.strokeStyle = 'rgba(24,16,44,0.34)';
-      x.lineWidth = Math.max(0.6, R * 0.06);
-      x.stroke();
-
+      drawMarble(x, c, c, R * 1.02, color, tone, variant);
       return { cv, size };
     }
 
-    sprite(color, tone, gem, variant) {
+    sprite(color, tone, variant) {
       const bucket = Math.round(clamp(tone, 0.72, 1.16) * 10);
       const v = variant || 0;
-      const key = color + ':' + bucket + ':' + (gem ? 1 : 0) + ':' + v;
+      const key = color + ':' + bucket + ':' + v;
       let sp = this.sprites.get(key);
       if (!sp) {
-        sp = this.makeBead(color, bucket / 10, gem, v);
+        sp = this.makeBead(color, bucket / 10, v);
         this.sprites.set(key, sp);
       }
       return sp;
@@ -425,7 +369,7 @@
         const c = L.cells[i];
         const px = this.cx + c.x * this.scale;
         const py = this.cy + c.y * this.scale;
-        gemPath(ctx, px, py, R * 0.82, 0.22 + (i % 3) * (Math.PI / 3));
+        beadPath(ctx, px, py, R * 0.82);
         ctx.fillStyle = shade(L.colors[c.v], -0.18);
         ctx.fill();
       }
@@ -435,7 +379,7 @@
         const c = L.cells[i];
         const px = this.cx + c.x * this.scale;
         const py = this.cy + c.y * this.scale;
-        const sp = this.sprite(L.colors[c.v], c.tone, false, i % 3);
+        const sp = this.sprite(L.colors[c.v], c.tone, i % 3);
         ctx.drawImage(sp.cv, px - sp.size / 2, py - sp.size / 2, sp.size, sp.size);
       }
 
@@ -446,7 +390,7 @@
         const px = this.cx + c.x * this.scale;
         const py = this.cy + c.y * this.scale;
         const t = clamp((now - this.animAt[i]) / 240, 0, 1);
-        const sp = this.sprite(L.colors[this.colors[i]], c.tone, false, i % 3);
+        const sp = this.sprite(L.colors[this.colors[i]], c.tone, i % 3);
         const k = 0.86 + 0.14 * easeOutBack(t);
         const sz = sp.size * k;
         ctx.drawImage(sp.cv, px - sz / 2, py - sz / 2, sz, sz);
@@ -489,7 +433,6 @@
         ctx.globalAlpha = 1;
       }
 
-      this.drawFly(ctx, dt);
       this.drawParticles(ctx, dt);
     }
 
@@ -509,35 +452,45 @@
       }
     }
 
-    flyOut(i, color) {
+    flyOut(i, color, slotIndex) {
       const c = this.level.cells[i];
-      const px = this.cx + c.x * this.scale;
-      const py = this.cy + c.y * this.scale;
-      this.fly.push({
-        x: px, y: py,
-        x1: this.W * (0.35 + Math.random() * 0.3),
-        y1: this.H + this.beadPix * 2,
-        life: 0,
-        ttl: 0.42 + Math.random() * 0.18,
-        color
-      });
-    }
-
-    drawFly(ctx, dt) {
-      for (let i = this.fly.length - 1; i >= 0; i--) {
-        const f = this.fly[i];
-        f.life += dt;
-        const t = f.life / f.ttl;
-        if (t >= 1) { this.fly.splice(i, 1); continue; }
-        const e = t * t;
-        const x = f.x + (f.x1 - f.x) * e;
-        const y = f.y + (f.y1 - f.y) * e;
-        ctx.globalAlpha = 1 - t * 0.7;
-        ctx.beginPath();
-        ctx.arc(x, y, this.beadPix * (0.7 - t * 0.25), 0, Math.PI * 2);
-        ctx.fillStyle = f.color;
-        ctx.fill();
-        ctx.globalAlpha = 1;
+      const rect = this.canvas.getBoundingClientRect();
+      const fromX = rect.left + (this.cx + c.x * this.scale) * rect.width / this.W;
+      const fromY = rect.top + (this.cy + c.y * this.scale) * rect.height / this.H;
+      const slot = this.game.sortView.slots[Math.min(slotIndex, M.TRAY_CAPACITY - 1)];
+      if (!slot) return;
+      const target = slot.getBoundingClientRect();
+      slot.dataset.flightCount = String((Number(slot.dataset.flightCount) || 0) + 1);
+      slot.classList.add('receiving');
+      const marble = document.createElement('i');
+      marble.className = 'flying-marble';
+      marble.style.setProperty('--sort-color', color);
+      marble.style.width = Math.max(8, this.beadPix * 1.8) + 'px';
+      marble.style.left = fromX + 'px';
+      marble.style.top = fromY + 'px';
+      document.body.appendChild(marble);
+      this.flyingMarbles.add(marble);
+      const remove = () => {
+        marble.remove();
+        this.flyingMarbles.delete(marble);
+        const flightsLeft = Math.max(0, (Number(slot.dataset.flightCount) || 1) - 1);
+        if (flightsLeft === 0) {
+          delete slot.dataset.flightCount;
+          slot.classList.remove('receiving');
+        } else {
+          slot.dataset.flightCount = String(flightsLeft);
+        }
+      };
+      const delay = Math.min(slotIndex * 7, 140);
+      if (typeof marble.animate === 'function') {
+        const animation = marble.animate([
+          { left: fromX + 'px', top: fromY + 'px', opacity: 1, transform: 'translate(-50%, -50%) scale(1)' },
+          { left: target.left + target.width / 2 + 'px', top: target.top + target.height / 2 + 'px', opacity: 0.82, transform: 'translate(-50%, -50%) scale(0.72)' }
+        ], { duration: 390, delay, easing: 'cubic-bezier(.2,.8,.25,1)' });
+        animation.onfinish = remove;
+        animation.oncancel = remove;
+      } else {
+        setTimeout(remove, 390 + delay);
       }
     }
 
@@ -582,11 +535,12 @@
       for (const i of cells) this.animAt[i] = performance.now();
     }
 
-    removeCluster(cells, state) {
-      for (const i of cells) {
+    removeCluster(cells, state, trayStart) {
+      for (let offset = 0; offset < cells.length; offset++) {
+        const i = cells[offset];
         if (!this.filled[i]) continue;
         const color = this.level.colors[this.colors[i]];
-        this.flyOut(i, color);
+        this.flyOut(i, color, trayStart + offset);
         this.spawn(this.cx + this.level.cells[i].x * this.scale,
           this.cy + this.level.cells[i].y * this.scale, color, 3, 0.8);
       }
@@ -648,13 +602,7 @@
 
     for (const c of level.cells) {
       const px = cx + c.x * scale, py = cy + c.y * scale;
-      const rot = 0.22 + ((c.gq * 7 + c.gr * 3) % 3) * (Math.PI / 3);
-      gemPath(ctx, px, py, R, rot);
-      ctx.fillStyle = shade(level.colors[c.v], c.tone > 1 ? 0.18 : -0.12);
-      ctx.fill();
-      gemPath(ctx, px - R * 0.06, py - R * 0.08, R * 0.46, rot);
-      ctx.fillStyle = 'rgba(255,255,255,0.5)';
-      ctx.fill();
+      drawMarble(ctx, px, py, R * 0.9, level.colors[c.v], c.tone, (c.gq + c.gr) % 3);
     }
   }
 
@@ -666,35 +614,38 @@
       this.count = count;
       this.sorter = null;
       this.level = null;
+      this.slots = [];
+    }
+
+    update() {
+      if (!this.sorter) return;
+      this.count.textContent = this.sorter.trayTotal + ' / ' + M.TRAY_CAPACITY;
+      this.slots.forEach((slot, index) => {
+        slot.replaceChildren();
+        const filled = index < this.sorter.tray.length;
+        slot.classList.toggle('filled', filled);
+        if (!filled) return;
+        const bead = document.createElement('i');
+        bead.className = 'tray-marble';
+        bead.style.setProperty('--sort-color', this.level.colors[this.sorter.tray[index]]);
+        slot.appendChild(bead);
+      });
+      this.grid.setAttribute('aria-label', 'Шариков в лотке: ' + this.sorter.trayTotal + ' из ' + M.TRAY_CAPACITY);
     }
 
     setSorter(sorter, level) {
       this.sorter = sorter;
       this.level = level;
+      this.slots = [];
       this.grid.replaceChildren();
+      for (let i = 0; i < M.TRAY_CAPACITY; i++) {
+        const slot = document.createElement('span');
+        slot.className = 'tray-slot';
+        slot.setAttribute('aria-hidden', 'true');
+        this.slots.push(slot);
+        this.grid.appendChild(slot);
+      }
       this.update();
-    }
-
-    update() {
-      if (!this.sorter) return;
-      this.count.textContent = this.sorter.trayTotal + ' шариков';
-      this.grid.replaceChildren();
-      const hasOverflow = this.sorter.trayTotal > M.TRAY_VISIBLE_LIMIT;
-      const shown = hasOverflow ? M.TRAY_VISIBLE_LIMIT - 1 : M.TRAY_VISIBLE_LIMIT;
-      for (const color of this.sorter.tray.slice(0, shown)) {
-        const bead = document.createElement('i');
-        bead.className = 'tray-marble';
-        bead.style.setProperty('--sort-color', this.level.colors[color]);
-        bead.setAttribute('aria-hidden', 'true');
-        this.grid.appendChild(bead);
-      }
-      if (hasOverflow) {
-        const more = document.createElement('span');
-        more.className = 'tray-overflow';
-        more.textContent = '+' + (this.sorter.trayTotal - shown);
-        this.grid.appendChild(more);
-      }
-      this.grid.setAttribute('aria-label', 'Шариков в лотке: ' + this.sorter.trayTotal);
     }
   }
 
@@ -738,23 +689,26 @@
     },
 
     boardTap(i) {
-      if (!this.level || this.busy) return;
+      if (!this.level || this.busy || this.finished) return;
       const L = this.level;
       const cell = L.cells[i];
       if (!cell || !this.board.filled[i]) return;
       const cluster = M.findCluster(L, this.board.filled, i, undefined, this.sorter.colors);
       if (!cluster.length) return;
       if (!this.sorter.canCollect(cluster)) {
-        toast('В лотке нет места для этой группы');
+        toast(this.hasAvailableMove()
+          ? 'Эта группа не помещается. Выберите другую.'
+          : 'Лоток полон. Перемешайте шарики или начните заново.');
         return;
       }
+      const trayStart = this.sorter.trayTotal;
       this.busy = true;
       this.board.select(cluster);
       Sound.plink(Math.min(6, cluster.length));
       vibe(6);
       setTimeout(() => {
         if (!this.level) return;
-        this.board.removeCluster(cluster, this.sorter);
+        this.board.removeCluster(cluster, this.sorter, trayStart);
         if (!this.sorter.collect(cluster)) {
           toast('Не удалось загрузить группу в лоток');
           this.busy = false;
@@ -766,8 +720,22 @@
         this.updateHUD();
         if (this.sorter.isComplete()) {
           setTimeout(() => this.finish(), 420);
+        } else if (!this.hasAvailableMove()) {
+          toast('Нет подходящей группы. Перемешайте шарики или начните заново.');
         }
       }, 150);
+    },
+
+    hasAvailableMove() {
+      if (!this.level || !this.sorter) return false;
+      const seen = new Uint8Array(this.level.total);
+      for (let i = 0; i < this.level.total; i++) {
+        if (!this.sorter.sourcePresent[i] || seen[i]) continue;
+        const group = M.findCluster(this.level, this.sorter.sourcePresent, i, undefined, this.sorter.colors);
+        for (const index of group) seen[index] = 1;
+        if (this.sorter.canCollect(group)) return true;
+      }
+      return false;
     },
 
     updateHUD() {
@@ -788,14 +756,20 @@
     },
 
     hint() {
-      if (!this.level || this.busy) return;
+      if (!this.level || this.busy || this.finished) return;
       let best = null;
+      let bestTraySize = Infinity;
       const seen = new Uint8Array(this.level.total);
       for (let i = 0; i < this.level.total; i++) {
         if (!this.board.filled[i] || seen[i]) continue;
         const cl = M.findCluster(this.level, this.board.filled, i, undefined, this.sorter.colors);
         for (const j of cl) seen[j] = 1;
-        if (this.sorter.canCollect(cl) && (!best || cl.length > best.length)) best = cl;
+        if (!this.sorter.canCollect(cl)) continue;
+        const traySize = this.sorter.projectedTraySize(cl);
+        if (!best || traySize < bestTraySize || (traySize === bestTraySize && cl.length > best.length)) {
+          best = cl;
+          bestTraySize = traySize;
+        }
       }
       if (!best) return;
       this.hintsUsed++;
@@ -814,6 +788,14 @@
       this.hintsUsed = 0;
       this.updateHUD();
       toast('Уровень заново');
+    },
+
+    shuffle() {
+      if (!this.level || this.busy || this.finished) return;
+      if (!this.sorter.shuffleRemaining()) return;
+      this.board.clearHint();
+      Sound.tap();
+      toast('Шарики перемешаны');
     },
 
     preview() {
@@ -1032,6 +1014,7 @@
       b.addEventListener('click', () => {
         const t = b.dataset.tool;
         if (t === 'hint') game.hint();
+        if (t === 'shuffle') game.shuffle();
         if (t === 'restart') game.restart();
       });
     });
